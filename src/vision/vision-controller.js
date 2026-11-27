@@ -30,6 +30,7 @@ let canvas = null;
 let ctx = null;
 let loopHandle = null;
 let running = false;
+let startEpoch = 0;
 let lastVideoTime = -1;
 
 // Stateful across frames — tracks the adaptive jitter floor so a still face
@@ -68,6 +69,7 @@ export async function startVision() {
     throw new Error("vision/: no canvas bound — call bindCanvasElement() first.");
   }
 
+  const epoch = startEpoch;
   eventBus.emit(EVENTS.VISION_MODEL_LOADING, {});
   let faceLandmarker;
   try {
@@ -80,6 +82,13 @@ export async function startVision() {
     });
     return;
   }
+
+  if (epoch !== startEpoch) {
+    // stopVision() was called while the model was loading; do not start a loop
+    // on a camera/video element that may already belong to a later session.
+    return;
+  }
+
   eventBus.emit(EVENTS.VISION_MODEL_READY, {});
 
   running = true;
@@ -117,6 +126,8 @@ export async function startVision() {
 }
 
 export function stopVision() {
+  // Invalidate any pending model load/start, then stop the loop if running.
+  startEpoch += 1;
   running = false;
   loopHandle?.stop();
   loopHandle = null;

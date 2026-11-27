@@ -34,7 +34,12 @@ export function createCallStateMachine({ enterScans = 2, exitScans = 3 } = {}) {
       return { enterCount, exitCount };
     },
 
-    update({ isMeetingUrl: meetingUrl, signals = 0, leaveControl = false }) {
+    update({
+      isMeetingUrl: meetingUrl,
+      signals = 0,
+      leaveControl = false,
+      lobby = false,
+    }) {
       if (inCall && !meetingUrl) {
         inCall = false;
         enterCount = 0;
@@ -43,7 +48,10 @@ export function createCallStateMachine({ enterScans = 2, exitScans = 3 } = {}) {
       }
 
       if (!inCall) {
-        const positive = Boolean(meetingUrl) && (leaveControl || signals >= 2);
+        // The pre-join/lobby screen shares the meeting URL and can expose a
+        // leave control and device toggles. Never enter from the lobby.
+        const positive =
+          Boolean(meetingUrl) && !lobby && (leaveControl || signals >= 2);
         enterCount = positive ? enterCount + 1 : 0;
         exitCount = 0;
         if (enterCount >= enterScans) {

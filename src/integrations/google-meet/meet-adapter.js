@@ -229,7 +229,10 @@ export function readMuteState() {
   if (!button) return null;
 
   if (button.hasAttribute("data-is-muted")) {
-    return button.getAttribute("data-is-muted") === "true";
+    const value = button.getAttribute("data-is-muted");
+    // A valueless attribute is still a present mute flag; only explicit
+    // "false" means unmuted.
+    return value === "" || value.toLowerCase() === "true";
   }
 
   const label = `${button.getAttribute("aria-label") || ""} ${

@@ -33,3 +33,14 @@ test("a stale leader record is replaced", () => {
   assert.equal(result.isLeader, true);
   assert.equal(result.leader.tabId, 8);
 });
+
+test("a liveness-confirmed leader is never replaced by staleness", () => {
+  const result = resolveLeaderClaim(
+    { tabId: 7, claimedAt: 0 },
+    8,
+    LEADER_STALE_MS * 10,
+    { staleMs: Number.POSITIVE_INFINITY }
+  );
+  assert.equal(result.isLeader, false);
+  assert.equal(result.leader.tabId, 7);
+});

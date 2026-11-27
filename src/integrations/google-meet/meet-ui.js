@@ -43,6 +43,8 @@ function ensureBadge() {
     color: "#e7ecf2",
     letterSpacing: "0.02em",
     pointerEvents: "none",
+    maxWidth: "min(560px, 80vw)",
+    lineHeight: "1.4",
   });
 
   const dot = document.createElement("span");

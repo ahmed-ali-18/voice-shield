@@ -161,15 +161,17 @@ function clearWarningTimer() {
 function evaluate({ forceScan = false } = {}) {
   if (typeof document === "undefined") return;
 
-  // Hidden tabs do no scanning. On becoming visible, the visibility handler
-  // re-evaluates with a forced scan; the watchdog keeps the call muted.
-  if (document.hidden) return;
+  // Hidden tabs do no scanning while not in a call. Once in a call, the 1.5s
+  // poll is allowed to scan so a host-ended call can still emit MEETING_LEFT
+  // and release leadership; the mutation observer is already disconnected.
+  if (document.hidden && !isInCall) return;
 
   const scan = getScan({ force: forceScan });
   const nowInCall = machine.update({
     isMeetingUrl: isMeetingUrl(location.pathname),
     signals: scan.groupCount,
     leaveControl: scan.leave > 0,
+    lobby: scan.lobby > 0,
   });
 
   if (nowInCall === isInCall) return;

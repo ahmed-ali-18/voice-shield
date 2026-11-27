@@ -56,6 +56,10 @@ async function writeLeader(leader) {
 
 async function isLeaderAlive(leader, currentTabId) {
   if (!leader || typeof leader.tabId !== "number") return false;
+  // A suspended tab has no engine; it must not block a different Meet call
+  // from taking ownership. It still holds the record so the dashboard stays
+  // paused for the call the user suspended.
+  if (leader.suspended === true) return false;
   if (leader.tabId === currentTabId) return true;
 
   try {
@@ -83,7 +87,13 @@ async function handleLeaderClaim(sender) {
     else if (await isLeaderAlive(existing, tabId)) base = existing;
   }
 
-  const { isLeader, leader } = resolveLeaderClaim(base, tabId, Date.now());
+  // A leader confirmed alive by the liveness probe must never lose ownership
+  // merely because its claimedAt is old: it claims once at join and does not
+  // re-claim. Staleness is only a fallback when there is no confirmed owner.
+  const { isLeader, leader } = resolveLeaderClaim(base, tabId, Date.now(), {
+    staleMs:
+      base && base.tabId !== tabId ? Number.POSITIVE_INFINITY : undefined,
+  });
   if (isLeader) {
     await writeLeader({
       ...leader,
@@ -100,8 +110,38 @@ async function handleLeaderRelease(sender) {
   return { ok: true };
 }
 
+async function handleLeaderSuspend(sender) {
+  const existing = await readLeader();
+  if (existing && existing.tabId === sender.tab?.id) {
+    await writeLeader({ ...existing, suspended: true });
+  }
+  return { ok: true };
+}
+
 async function handleGetLeader() {
-  return { ok: true, leader: await readLeader() };
+  const leader = await readLeader();
+  if (!leader) return { ok: true, leader: null };
+
+  // A closed/crashed tab must not pause the dashboard forever. `tabs.get`
+  // catches the common close/crash case; a hung but open tab is cleared by a
+  // later claim's deeper liveness probe.
+  try {
+    await chrome.tabs.get(leader.tabId);
+  } catch {
+    await writeLeader(null);
+    return { ok: true, leader: null };
+  }
+
+  return { ok: true, leader };
+}
+
+// Serialize claims: two tabs claiming in the same tick must not both win the
+// read-modify-write race.
+let leaderClaimQueue = Promise.resolve();
+function withLeaderLock(task) {
+  const next = leaderClaimQueue.then(task, task);
+  leaderClaimQueue = next.catch(() => {});
+  return next;
 }
 
 async function openOrFocusDashboard() {
@@ -207,11 +247,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true; // async
   }
   if (message?.vsType === "VS_LEADER_CLAIM") {
-    handleLeaderClaim(sender).then(sendResponse);
+    withLeaderLock(() => handleLeaderClaim(sender)).then(sendResponse);
     return true; // async
   }
   if (message?.vsType === "VS_LEADER_RELEASE") {
-    handleLeaderRelease(sender).then(sendResponse);
+    withLeaderLock(() => handleLeaderRelease(sender)).then(sendResponse);
+    return true; // async
+  }
+  if (message?.vsType === "VS_LEADER_SUSPEND") {
+    withLeaderLock(() => handleLeaderSuspend(sender)).then(sendResponse);
     return true; // async
   }
   if (message?.vsType === "VS_GET_LEADER") {

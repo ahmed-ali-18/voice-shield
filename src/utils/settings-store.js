@@ -80,7 +80,7 @@ function thresholdsEqual(a, b) {
 
 function persist() {
   try {
-    const result = chrome?.storage?.local?.set({ [STORAGE_KEY]: thresholds });
+    const result = globalThis.chrome?.storage?.local?.set({ [STORAGE_KEY]: thresholds });
     if (result && typeof result.catch === "function") {
       result.catch((error) => log.warn("Could not persist settings", error));
     }
@@ -115,7 +115,7 @@ export function resetThresholds() {
 /** Call once during dashboard boot, before wiring anything that reads thresholds. */
 export async function loadPersistedThresholds() {
   try {
-    const result = await chrome.storage?.local?.get(STORAGE_KEY);
+    const result = await globalThis.chrome?.storage?.local?.get(STORAGE_KEY);
     const saved = result?.[STORAGE_KEY];
     if (saved) {
       thresholds = sanitizeThresholds(saved);
@@ -133,10 +133,10 @@ export async function loadPersistedThresholds() {
  */
 export function initSettingsSync() {
   if (settingsSyncBound) return;
-  if (!chrome?.storage?.onChanged?.addListener) return;
+  if (!globalThis.chrome?.storage?.onChanged?.addListener) return;
 
   settingsSyncBound = true;
-  chrome.storage.onChanged.addListener((changes, areaName) => {
+  globalThis.chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local" || !changes[STORAGE_KEY]) return;
 
     const next = sanitizeThresholds(changes[STORAGE_KEY].newValue);

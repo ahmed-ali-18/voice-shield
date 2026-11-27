@@ -40,6 +40,7 @@ const snapshot = {
   lastError: null,
   vadReady: false,
   suspended: false,
+  captureBlocked: false,
   isLeader: true,
   diagnostics: null,
 };
@@ -152,6 +153,12 @@ async function runCommand(command) {
   if (snapshot.suspended) {
     return { ok: false, error: "VoiceShield is suspended for this call. Rejoin to re-enable." };
   }
+  if (snapshot.captureBlocked) {
+    return {
+      ok: false,
+      error: "Dashboard capture is paused because a Meet call owns the engine.",
+    };
+  }
 
   switch (command) {
     case "toggle-camera":
@@ -168,11 +175,11 @@ function registerMessageHandler() {
   // this page is opened outside the extension (e.g. dashboard.html loaded
   // from the file system or a local server), skip registration instead of
   // throwing "Cannot read properties of undefined (reading 'onMessage')".
-  if (!chrome?.runtime?.onMessage) {
+  if (!globalThis.chrome?.runtime?.onMessage) {
     log.warn("chrome.runtime messaging unavailable — popup control disabled here.");
     return;
   }
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  globalThis.chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.vsType === "VS_GET_STATE") {
       sendResponse({ ok: true, state: getState() });
       return false;

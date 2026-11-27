@@ -102,6 +102,7 @@ function render(sessions, leader = null) {
   const isStandby =
     primarySession?.kind === "meet" && primarySession.isLeader === false;
   const isSuspended = primarySession?.suspended === true;
+  const isBlocked = primarySession?.captureBlocked === true;
 
   if (!primarySession) {
     setPill("idle", "NO SESSION");
@@ -109,6 +110,8 @@ function render(sessions, leader = null) {
     setPill("idle", "STANDBY");
   } else if (isSuspended) {
     setPill("idle", "SUSPENDED");
+  } else if (isBlocked) {
+    setPill("idle", "PAUSED");
   } else if (primarySession.lastError) {
     setPill("error", "ERROR");
   } else if (primarySession.cameraActive || primarySession.micActive || primarySession.visionReady) {
@@ -138,6 +141,13 @@ function render(sessions, leader = null) {
     setMetric(els.metricFace, "-", false);
     setMetric(els.metricVoice, "-", false);
     setMetric(els.metricSync, "-", false);
+  } else if (isBlocked) {
+    els.gate.dataset.status = "muted";
+    els.gateStatus.textContent = "PAUSED";
+    setConfidence(0);
+    setMetric(els.metricFace, "-", false);
+    setMetric(els.metricVoice, "-", false);
+    setMetric(els.metricSync, "-", false);
   } else {
     const isActive = primarySession.micStatus === "ACTIVE";
     els.gate.dataset.status = isActive ? "active" : "muted";
@@ -154,8 +164,8 @@ function render(sessions, leader = null) {
   }
 
   const hasSession = !!primarySession;
-  els.cameraBtn.disabled = !hasSession || busy || isStandby || isSuspended;
-  els.micBtn.disabled = !hasSession || busy || isStandby || isSuspended;
+  els.cameraBtn.disabled = !hasSession || busy || isStandby || isSuspended || isBlocked;
+  els.micBtn.disabled = !hasSession || busy || isStandby || isSuspended || isBlocked;
   if (hasSession && !busy) {
     const isMeet = primarySession.kind === "meet";
     const cameraLabel = isMeet ? "Analysis Camera" : "Camera";
@@ -217,6 +227,13 @@ function render(sessions, leader = null) {
     return;
   }
 
+  if (isBlocked) {
+    els.statusLine.textContent =
+      "Dashboard capture is paused because a Meet call owns the engine.";
+    els.statusLine.style.color = "";
+    return;
+  }
+
   const errorText = primarySession.lastError ?? "";
   els.statusLine.textContent = errorText;
   els.statusLine.style.color = errorText ? "" : "transparent";
@@ -252,6 +269,7 @@ async function runCommand(command) {
   if (busy || !primarySession) return;
   if (primarySession.kind === "meet" && primarySession.isLeader === false) return;
   if (primarySession.suspended === true) return;
+  if (primarySession.captureBlocked === true) return;
   busy = true;
   els.cameraBtn.disabled = true;
   els.micBtn.disabled = true;

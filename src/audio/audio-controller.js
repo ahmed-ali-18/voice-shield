@@ -56,6 +56,7 @@ let processedDestinationNode = null;
 let previewEnabled = false;
 let detachTrackWatchdog = null;
 let startPromise = null;
+let startEpoch = 0;
 
 function friendlyErrorMessage(error) {
   switch (error.name) {
@@ -168,9 +169,16 @@ export async function startMicrophone() {
   // without stopping it.
   if (startPromise) return startPromise;
 
+  const epoch = startEpoch;
   startPromise = (async () => {
     try {
-      mediaStream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
+      const stream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
+      if (epoch !== startEpoch) {
+        // stopMicrophone() was called while the permission prompt was open.
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      mediaStream = stream;
 
       audioContext = new AudioContext();
       if (audioContext.state === "suspended") {
@@ -244,6 +252,8 @@ function cleanup() {
 }
 
 export function stopMicrophone() {
+  // Invalidate any pending getUserMedia before the early return.
+  startEpoch += 1;
   if (!isMicActive()) return;
   cleanup();
   log.info("Microphone stopped");

@@ -27,6 +27,7 @@ let videoElement = null;
 let mediaStream = null;
 let isStarting = false;
 let startPromise = null;
+let startEpoch = 0;
 let detachTrackWatchdog = null;
 
 function friendlyErrorMessage(error) {
@@ -76,10 +77,17 @@ export async function startCamera() {
     throw new Error("camera/: no <video> element bound — call bindVideoElement() first.");
   }
 
+  const epoch = startEpoch;
   startPromise = (async () => {
     isStarting = true;
     try {
-      mediaStream = await navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS);
+      const stream = await navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS);
+      if (epoch !== startEpoch) {
+        // stopCamera() was called while the permission prompt was open.
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      mediaStream = stream;
       videoElement.srcObject = mediaStream;
       await videoElement.play();
 
@@ -136,6 +144,8 @@ export async function startCamera() {
 }
 
 export function stopCamera() {
+  // Invalidate any pending getUserMedia before the early return.
+  startEpoch += 1;
   if (!mediaStream) return;
 
   detachTrackWatchdog?.();

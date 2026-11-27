@@ -84,6 +84,10 @@ let pendingForce = false;
 let lastProgrammaticClickAt = -Infinity;
 let lastBadgeAt = 0;
 let syncBackoffUntil = 0;
+let lastSyncFailedAt = -Infinity;
+let didApplyMute = false;
+let adapterFailureCount = 0;
+let adapterErrorShown = false;
 let preEngineMutedState = null;
 
 let healthPoll = null;
@@ -125,8 +129,11 @@ function createHiddenCaptureSurface() {
 }
 
 function removeHiddenCaptureSurface() {
-  const existing = document.querySelector('[data-voiceshield="hidden-capture"]');
-  if (existing) existing.remove();
+  // Remove every surface, not just the first: a raced startup can leave an
+  // orphan behind (and the first match may not be the current session's).
+  document
+    .querySelectorAll('[data-voiceshield="hidden-capture"]')
+    .forEach((existing) => existing.remove());
 }
 
 function stillCurrent(token) {
@@ -137,7 +144,7 @@ function stillCurrent(token) {
   // have left a fresh stream behind. A newer session must never be torn down
   // by a stale startup.
   if (sessionToken === 0 || token === sessionToken) {
-    teardownSession({ reason: "startup-cancelled" });
+    teardownSession({ reason: "startup-cancelled", keepSuspended: suspended });
   }
   return false;
 }
@@ -171,6 +178,10 @@ function resetSyncState() {
   lastProgrammaticClickAt = -Infinity;
   lastBadgeAt = 0;
   syncBackoffUntil = 0;
+  lastSyncFailedAt = -Infinity;
+  didApplyMute = false;
+  adapterFailureCount = 0;
+  adapterErrorShown = false;
 }
 
 function teardownSession({ reason = "left", keepSuspended = false } = {}) {
@@ -202,7 +213,7 @@ function teardownSession({ reason = "left", keepSuspended = false } = {}) {
   preEngineMutedState = null;
   if (!keepSuspended) suspended = false;
   resetSyncState();
-  setSessionMeta({ inCall: false, suspended, isLeader });
+  setSessionMeta({ inCall: keepSuspended ? true : false, suspended, isLeader });
 
   if (wasRunning) log.info(`Session torn down (${reason}).`);
 }
@@ -292,7 +303,10 @@ function clearError() {
 async function forceMuteNow() {
   try {
     const result = await syncMuteState(false);
-    if (result.changed) lastProgrammaticClickAt = performance.now();
+    if (result.changed) {
+      lastProgrammaticClickAt = performance.now();
+      didApplyMute = true;
+    }
     if (result.synced) lastAppliedMuted = true;
     return result;
   } catch (error) {
@@ -371,6 +385,9 @@ function refreshManualOverride() {
   if (!running || suspended || !syncEnabled || !lastDesiredMicStatus) return;
   if (manualOverrideMicStatus !== null) return;
   if (performance.now() - lastProgrammaticClickAt <= CLICK_VERIFY_DELAY_MS) return;
+  // A failed/unverified click is OUR failure, not a user override. Arming here
+  // would latch auto-sync off and leave the mic in the wrong state.
+  if (performance.now() - lastSyncFailedAt <= 2000) return;
 
   const actualMuted = readMuteState();
   if (actualMuted === null) return;
@@ -459,6 +476,19 @@ async function runSync(desired, force) {
   }
 
   const actualMuted = readMuteState();
+  if (actualMuted === null) {
+    adapterFailureCount += 1;
+    if (adapterFailureCount >= 3 && !adapterErrorShown) {
+      adapterErrorShown = true;
+      reportError(
+        "Could not identify Meet's microphone control. The page may have changed; rejoin the call to retry."
+      );
+    }
+    updateBadgeThrottled(desired);
+    return;
+  }
+  adapterFailureCount = 0;
+
   const clickInFlight =
     performance.now() - lastProgrammaticClickAt <= CLICK_VERIFY_DELAY_MS;
 
@@ -509,13 +539,31 @@ async function runSync(desired, force) {
   }
 
   const result = await syncMuteState(desired === MIC_STATUS.ACTIVE);
-  if (result.changed) lastProgrammaticClickAt = performance.now();
+  if (result.changed) {
+    lastProgrammaticClickAt = performance.now();
+    didApplyMute = true;
+  }
+
   if (result.synced) {
     lastAppliedMuted = desired === MIC_STATUS.MUTED;
-  } else if (result.reason === "read-back-mismatch") {
-    // One retry is allowed after the backoff; never a per-frame click storm.
-    syncBackoffUntil = performance.now() + SYNC_BACKOFF_MS;
-    log.warn("Mute-button click did not read back as expected — backing off briefly.");
+    lastSyncFailedAt = -Infinity;
+    adapterFailureCount = 0;
+    if (adapterErrorShown) {
+      adapterErrorShown = false;
+      clearError();
+    }
+  } else {
+    lastSyncFailedAt = performance.now();
+    if (result.reason === "click-failed" || result.reason === "control-not-found") {
+      // Consume the divergence so computeSyncAction does not mistake our own
+      // failed click for a manual user override.
+      lastAppliedMuted = actualMuted;
+    }
+    if (result.reason === "read-back-mismatch") {
+      // One retry is allowed after the backoff; never a per-frame click storm.
+      syncBackoffUntil = performance.now() + SYNC_BACKOFF_MS;
+      log.warn("Mute-button click did not read back as expected — backing off briefly.");
+    }
   }
 
   updateBadgeThrottled(desired);
@@ -576,6 +624,8 @@ async function startEngine(token) {
   // that has already been replaced.
   if (!stillCurrent(token)) return;
 
+  // Clear any orphan surface from a superseded startup before creating ours.
+  removeHiddenCaptureSurface();
   const surface = createHiddenCaptureSurface();
   hiddenVideo = surface.video;
   hiddenFaceCanvas = surface.faceCanvas;
@@ -669,18 +719,43 @@ async function handleSuspend() {
   suspended = true;
   syncEnabled = false;
 
-  const restoreMuted = preEngineMutedState;
+  // Capture the sync bookkeeping before teardown resets it. We only restore a
+  // mute state if VoiceShield actually changed it; a startup failure that
+  // never took control must leave Meet untouched (D-04).
+  const restore = {
+    muted: preEngineMutedState,
+    applied: didApplyMute,
+    expected: lastAppliedMuted,
+  };
+  const wasSyncing = syncInFlight;
+
   teardownSession({ reason: "suspended", keepSuspended: true });
   setSessionMeta({ suspended: true, isLeader, inCall: true });
+  // Keep the record (the dashboard should stay paused for this call) but mark
+  // it not-alive so a different Meet tab can still take ownership.
+  sendRuntimeMessage({ vsType: "VS_LEADER_SUSPEND" }, 500);
 
-  if (restoreMuted === null) {
-    log.info("VoiceShield suspended; Meet's prior mute state was unknown, leaving it untouched.");
+  // Let an in-flight click/read-back settle before reading the state back.
+  if (wasSyncing) await new Promise((resolve) => setTimeout(resolve, 250));
+
+  if (!restore.applied || restore.muted === null) {
+    log.info("VoiceShield suspended without changing Meet's mute state.");
+    return;
+  }
+
+  const current = readMuteState();
+  if (restore.expected !== null && current !== null && current !== restore.expected) {
+    log.info("Meet's mute state changed outside VoiceShield; not restoring on suspend.");
     return;
   }
 
   try {
-    await syncMuteState(!restoreMuted);
-    log.info("VoiceShield suspended; restored Meet's pre-session mute state.");
+    const result = await syncMuteState(!restore.muted);
+    if (result.synced) {
+      log.info("VoiceShield suspended; restored Meet's pre-session mute state.");
+    } else {
+      log.warn("VoiceShield suspended, but could not restore Meet's prior mute state.");
+    }
   } catch (error) {
     log.warn("Could not restore the pre-session mute state on suspend", error);
   }
@@ -736,5 +811,7 @@ export function initMeetController() {
 // Export for the background-pagehide best-effort hook and tests.
 export function releaseMeetLeadershipOnUnload() {
   releaseLeadership();
-  if (running && !suspended) forceMuteNow();
+  // Only fail closed if we were actually controlling the call; a startup
+  // failure must never click Meet's mute.
+  if (running && !suspended && syncEnabled) forceMuteNow();
 }

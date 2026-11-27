@@ -33,6 +33,32 @@ test("the leave control is enough to enter on a meeting URL", () => {
   );
 });
 
+test("the pre-join lobby blocks entry even on a meeting URL", () => {
+  const machine = createCallStateMachine();
+  for (let i = 0; i < 3; i++) {
+    assert.equal(
+      machine.update({
+        isMeetingUrl: true,
+        signals: 3,
+        leaveControl: true,
+        lobby: true,
+      }),
+      false
+    );
+  }
+  assert.equal(machine.inCall, false);
+
+  // Once the lobby markers disappear, the normal two-scan entry applies.
+  assert.equal(
+    machine.update({ isMeetingUrl: true, signals: 3, leaveControl: true, lobby: false }),
+    false
+  );
+  assert.equal(
+    machine.update({ isMeetingUrl: true, signals: 3, leaveControl: true, lobby: false }),
+    true
+  );
+});
+
 test("one transient negative scan does not end the call", () => {
   const machine = createCallStateMachine();
   machine.update({ isMeetingUrl: true, signals: 2 });

@@ -27,7 +27,7 @@ import {
 } from "../vad/vad-controller.js";
 import { startDecisionEngine } from "../decision/decision-controller.js";
 import { initSettingsPanel } from "./settings-panel.js";
-import { initSessionBridge } from "../utils/session-bridge.js";
+import { initSessionBridge, setSessionMeta } from "../utils/session-bridge.js";
 
 const log = createLogger("ui/dashboard");
 
@@ -172,6 +172,7 @@ function setLeaderBannerVisible(visible) {
 function pauseForLeader() {
   if (pausedByLeader) return;
   pausedByLeader = true;
+  setSessionMeta({ captureBlocked: true });
   pausedHadCamera = isCameraActive();
   pausedHadMic = isMicActive();
 
@@ -192,6 +193,7 @@ function pauseForLeader() {
 async function resumeAfterLeader() {
   if (!pausedByLeader) return;
   pausedByLeader = false;
+  setSessionMeta({ captureBlocked: false });
   setLeaderBannerVisible(false);
   cameraToggleBtn.disabled = false;
   micToggleBtn.disabled = false;
@@ -326,6 +328,11 @@ function renderDecision({
 eventBus.on(EVENTS.DECISION_UPDATED, renderDecision);
 
 eventBus.on(EVENTS.CAMERA_READY, async (detail) => {
+  if (pausedByLeader) {
+    // A permission prompt resolved after the leader appeared; do not capture.
+    stopCamera();
+    return;
+  }
   videoStage.classList.add("has-stream");
   cameraToggleBtn.textContent = "Stop Camera";
   cameraToggleBtn.classList.add("btn--active");
@@ -377,6 +384,10 @@ eventBus.on(EVENTS.VISION_ERROR, (detail) => {
 eventBus.on(EVENTS.FACE_METRICS_UPDATED, renderFaceMetrics);
 
 eventBus.on(EVENTS.MIC_READY, (detail) => {
+  if (pausedByLeader) {
+    stopMicrophone();
+    return;
+  }
   waveformStage.classList.add("has-stream");
   micToggleBtn.textContent = "Stop Microphone";
   micToggleBtn.classList.add("btn--active");
