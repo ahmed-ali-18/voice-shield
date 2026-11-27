@@ -3,7 +3,7 @@
 **Camera-Assisted Voice Isolation for Video Calls and Meetings**
 A privacy-preserving Chrome extension (Manifest V3) that gates microphone transmission using on-device facial-landmark detection combined with real-time voice activity detection. All processing happens locally — no audio or video ever leaves the machine.
 
-Research prototype — Department of Data Science, ACE Engineering College. Current version: **v0.8.0**.
+Research prototype - Department of Data Science, ACE Engineering College. Current version: **v0.9.0**.
 
 ---
 
@@ -26,6 +26,15 @@ It does **not** yet:
 
 An audit-fix pass hardened the gate since Meet integration shipped: settings tuned in the dashboard now apply inside Meet (persisted thresholds are loaded before the engine starts), a manual override of Meet's mute button is respected until the engine's own decision changes, and a vision failure fails the gate closed instead of freezing on stale readings.
 
+### v0.9 - call-safety hardening
+
+- **Media loss fails closed.** A stopped camera/mic track, a crashed vision/VAD loop, or metrics that stop arriving close the gate and surface a sticky error instead of freezing the last reading.
+- **Background tabs are safe.** Hiding the tab force-mutes the call; showing it re-enforces the last decision.
+- **Detection unavailable releases control.** If the pipeline cannot start (permission denied, no webcam, model failure), VoiceShield does not touch Meet's mute at all and shows a Suspend action. If the pipeline dies mid-call, it mutes once, then offers Suspend.
+- **Single owner.** Only one engine captures the camera/mic. A second Meet tab stands by, and the dashboard pauses while a Meet tab owns the engine.
+- **Settings are live.** A dashboard slider changes a running Meet engine within about a second.
+- **Analysis controls are explicit.** The popup's camera/mic buttons control VoiceShield's analysis capture; stopping them mutes the call mic, and the tooltip says so.
+
 This was a deliberate, staged scope: the original brief asked for a *simulated* MVP first, which shipped as the dashboard; platform integration followed as its own phase, documented in full in [`docs/google-meet-integration.md`](docs/google-meet-integration.md).
 
 ### Where to test it
@@ -36,7 +45,7 @@ This was a deliberate, staged scope: the original brief asked for a *simulated* 
 2. **The dashboard tab** — click "Open Dashboard" in the popup (or it opens automatically on install). Good for calibrating Detection Sensitivity settings before a call, or testing detection quality in isolation.
 3. **Inside an actual Google Meet call** — join any `meet.google.com` call. VoiceShield injects automatically: a small floating badge appears bottom-left showing ACTIVE/MUTED, and Meet's own mic icon toggles to match VoiceShield's decision in real time. No dashboard tab needs to be open for this — it runs independently inside the Meet tab itself.
 
-Settings you tune in the dashboard apply the next time the engine starts inside a Meet tab (both read from the same persisted `chrome.storage.local` values).
+Settings you tune in the dashboard apply live to a running Meet engine (both contexts share the persisted `chrome.storage.local` values and listen for changes).
 
 ---
 
@@ -173,18 +182,16 @@ Settings persist across sessions via `chrome.storage.local`. Since the audit-fix
 
 - **Only Google Meet is integrated so far.** Zoom Web, Teams Web, WhatsApp Web are architecturally straightforward to add (same core engine, new `integrations/<platform>/` folder) but not yet built — see §7.
 - **Gates mute/unmute only — doesn't yet reach the transmitted audio.** VoiceShield's noise-suppressed, gated signal exists (`audio-controller.js`'s `getProcessedStream()`) but Meet still sends your raw mic while ACTIVE; VoiceShield only controls *whether* it's sending, not the signal itself. Replacing the actual outgoing track is "Tier 2" in `docs/google-meet-integration.md` — deliberately not built yet, since it's meaningfully riskier (a bug there can silently break someone's ability to be heard mid-call) and needs Tier 1 proven stable first.
-- **Meet's mute-button DOM selector is unverified against a live Meet session.** `integrations/google-meet/meet-adapter.js` isolates all Meet-specific DOM knowledge to one file specifically so this is a one-file fix if wrong, but it's grounded in community reference implementations, not a live test from this environment — needs your real-world confirmation.
-- **Double camera/mic capture during a Meet call.** Meet captures your camera/mic for the actual call; VoiceShield's content script independently captures both again for its own analysis (no API exists to share Meet's internal `MediaStream` with a content script). Expect a second permission prompt and modestly higher CPU/battery draw.
+- **Meet's mute-button DOM is still live-validation territory.** The adapter now scopes candidates to the call toolbar, rejects camera/ambiguous controls, and reads the state back after a click, but the selectors are grounded in community reference implementations rather than a live test from this environment. If Meet's markup changes, the adapter reports an error and refuses to click rather than guessing.
+- **Two captures, one owner.** Meet captures your camera/mic for the call; VoiceShield's content script independently captures both for analysis (no API shares Meet's internal `MediaStream`). Leadership prevents a second VoiceShield engine (dashboard or another Meet tab) from capturing at the same time, but the call's own capture still coexists with the analysis capture. Expect a second permission prompt and modestly higher CPU/battery draw.
 - **Single simultaneous speaker only.** If you and someone else speak at the exact same moment while you're both on camera and in sync, both voices pass through — VoiceShield isolates *when* your mic is open, not *which* voice within that window (true source separation is a much larger undertaking, noted as future work in the original Executive Summary).
 - **One face at a time.** The Face Landmarker is configured for a single face; a second person entering frame isn't distinguished from the primary user.
 - **Camera-dependent.** Poor lighting, being far from the camera, wearing a mask, or extreme head angles will degrade landmark quality and can produce false negatives (correctly failing "closed" toward MUTED, per the fail-closed design — annoying but not unsafe).
 - **A/V sync needs ~1s of history** to become meaningful after each detection restart (camera toggle, face re-entering frame) — there's a brief grace period where sync doesn't block the gate.
 - **Changing hold time discards an in-progress hold.** The hold gate is the only tracker rebuilt when its setting changes, so adjusting it mid-speech can drop the gate to MUTED right at the moment of the change until speech re-triggers it. A/V-sync history is deliberately preserved on settings changes — rebuilding it would briefly loosen the gate.
 - **Browser-only.** This is a Chrome extension; it cannot see or affect native desktop apps (e.g. the WhatsApp *desktop* app, as opposed to web.whatsapp.com in a browser tab) at all — browser extensions only have access to browser tab contexts.
-- **Partial test coverage.** `tests/decision-gate.test.js` covers the decision gate
-  (AND-logic, fail-closed paths, A/V-sync pairing, settings-change behavior) via
-  Node's built-in test runner — `npm test`. The Meet adapter/controller, popup,
-  and UI remain manual-checklist territory.
+- **Automated coverage is logic-only.** Node's built-in test runner (`npm test`) covers the decision gate, staleness/fail-closed paths, guarded loops, track loss, session tokens, settings sanitization/propagation, the Meet sync policy, adapter classification, watchdog policy, call-state hysteresis, and leader claims. The Meet adapter/controller in a real call, the popup, and the UI remain manual-checklist territory.
+- **Live Meet validation is still required.** The 2026-11-27 remediation plan includes a per-platform checklist (Windows/macOS/Linux). Until that is executed on a real call, selector behavior and MediaPipe delegate differences remain unverified.
 
 ---
 
@@ -208,7 +215,7 @@ Same shape as `integrations/google-meet/` — a `detector.js` (is this platform'
 
 ## 8. Privacy
 
-All facial landmark detection and voice activity detection run **entirely on-device** via MediaPipe (WASM, in-browser) and the Web Audio API. No frame, audio sample, or derived metric is ever sent to a server. The only network activity involved is the one-time MediaPipe model download during setup (see §2) — a static, unauthenticated file, not user data.
+All facial landmark detection and voice activity detection run **entirely on-device** via MediaPipe (WASM, in-browser) and the Web Audio API. No frame, audio sample, or derived metric is ever sent to a server. The MediaPipe runtime and model are bundled inside the extension package; there is no runtime model download. The only network activity is Google Meet itself, initiated by the user. See [`docs/privacy.html`](docs/privacy.html) for the store-facing policy.
 
 ---
 
@@ -235,9 +242,34 @@ Built incrementally, module by module, with review and testing between each:
    - Meet engine loads persisted sensitivity settings before starting
    - Test harness for the decision gate (`tests/decision-gate.test.js`)
 9. Documentation rehaul: both READMEs rewritten to match the v0.8.0 state (this file + `vendor/mediapipe/README.md`)
+10. v0.9 call-safety hardening:
+   - Signal staleness + decision heartbeat; media-loss and loop-crash fail-closed paths
+   - Track-ended handling for camera and microphone
+   - Session generation token (join/leave race) and single-owner leader election
+   - Detection-unavailable policy: startup release, mid-call mute once, badge Suspend
+   - Adapter candidate classification, click read-back, diagnostics
+   - Sync latch/override policy; hidden-tab watchdog
+   - Detector hysteresis, URL truth, debounced mutations, in-call observer disconnect
+   - Settings schema validation and live cross-context propagation
+   - Chrome Web Store pack (`docs/store-listing.md`, `docs/privacy.html`)
 
 ---
 
 ## 10. Development
 
-**Tests.** `npm test` runs the decision-gate suite with Node's built-in test runner (`node --test`) — Node ≥ 18, zero dependencies, nothing to install. The suite lives in `tests/decision-gate.test.js` and covers the gate's AND-logic (lip movement, voice activity, and A/V sync must all agree), A/V-sync pairing at the face-update rate, settings-change behavior (changing hold time must not loosen the gate), and fail-closed paths (a `VISION_ERROR` closes the gate to MUTED within the hold time (~500ms)).
+**Tests.** `npm test` runs every suite with Node's built-in test runner (`node --test`) — Node 18+, zero dependencies, nothing to install.
+
+- `decision-gate.test.js` — AND-gate, A/V pairing, staleness, heartbeat, VISION_ERROR/VAD_ERROR fail-closed.
+- `guarded-loop.test.js`, `track-watchdog.test.js`, `session-guard.test.js` — loop/device/lifecycle guards.
+- `settings-store.test.js` — schema validation, clamping, corrupt blobs, cross-context propagation.
+- `meet-sync-policy.test.js`, `meet-adapter-classify.test.js`, `watchdog-policy.test.js`, `meet-call-state.test.js`, `leader-election.test.js` — Meet control-plane logic.
+
+Live Meet behavior (selectors, the double-capture permission prompt, MediaPipe delegates per OS) is a manual checklist; see `docs/google-meet-integration.md` §8 and `docs/superpowers/plans/2026-11-27-v0.9-remediation.md` §7.
+
+**Packaging.** After committing, build the store zip with:
+
+```powershell
+git archive --format=zip --prefix=voiceshield/ -o dist/voiceshield-0.9.0.zip HEAD
+```
+
+`.gitattributes` excludes tests, docs, package metadata, and `.worktrees/`. Store copy, permission justifications, and the submission checklist are in [`docs/store-listing.md`](docs/store-listing.md); the privacy policy source is [`docs/privacy.html`](docs/privacy.html) (host it at a public URL before submitting).

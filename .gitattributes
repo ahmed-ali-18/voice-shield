@@ -1,0 +1,9 @@
+# Files that are useful in the repository but must not ship in the Chrome Web
+# Store package. `git archive` honours these, and .worktrees/ is untracked.
+/tests export-ignore
+/docs export-ignore
+/package.json export-ignore
+/README.md export-ignore
+/.gitignore export-ignore
+/.gitattributes export-ignore
+/.worktrees export-ignore

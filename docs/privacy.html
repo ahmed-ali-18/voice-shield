@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VoiceShield Privacy Policy</title>
+    <style>
+      body {
+        margin: 0 auto;
+        max-width: 760px;
+        padding: 40px 24px 80px;
+        font: 16px/1.6 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        color: #1c2430;
+        background: #fbfcfe;
+      }
+      h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; }
+      h2 { font-size: 19px; margin: 32px 0 8px; }
+      p, li { color: #333c4a; }
+      code { background: #eef2f7; padding: 1px 5px; border-radius: 4px; }
+      .meta { color: #667085; font-size: 14px; }
+      .box {
+        border: 1px solid #d8e0ea;
+        background: #f2f7ff;
+        border-radius: 10px;
+        padding: 14px 18px;
+        margin: 24px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>VoiceShield Privacy Policy</h1>
+    <p class="meta">Effective date: 2026-11-27 &middot; Version 0.9.0</p>
+
+    <div class="box">
+      <strong>Short version:</strong> VoiceShield processes your camera and
+      microphone <em>on your device</em>. It does not record, store, transmit,
+      sell, or share your audio, video, or derived metrics. The only thing it
+      stores is your sensitivity settings.
+    </div>
+
+    <h2>1. What VoiceShield processes</h2>
+    <ul>
+      <li>Webcam frames, to detect facial landmarks and lip movement.</li>
+      <li>Microphone samples, to estimate voice activity and drive noise gating.</li>
+      <li>Derived metrics (mouth openness, lip movement, head orientation, voice
+        energy, audio/visual correlation, ACTIVE/MUTED decisions).</li>
+    </ul>
+    <p>
+      All of this processing happens locally in your browser using the bundled
+      MediaPipe Face Landmarker (WebAssembly) and the Web Audio API. No audio or
+      video frame, sample, or derived metric is sent to any server operated by
+      VoiceShield, and none is written to disk.
+    </p>
+
+    <h2>2. What is stored</h2>
+    <p>
+      VoiceShield stores your Detection Sensitivity thresholds in
+      <code>chrome.storage.local</code> so they persist between sessions. These
+      are numbers such as a hold time or a sync threshold. Uninstalling the
+      extension removes them; the dashboard's <strong>Reset to defaults</strong>
+      button restores the factory values.
+    </p>
+
+    <h2>3. Network activity</h2>
+    <p>
+      VoiceShield does not operate a server and does not send analytics,
+      telemetry, crash reports, or advertising identifiers anywhere. The
+      MediaPipe model and runtime are bundled inside the extension package; no
+      code is downloaded at runtime. When you use Google Meet, Meet itself
+      sends your call audio and video according to Google's own policies.
+      VoiceShield does not change that, and it cannot read or forward Meet's
+      media streams.
+    </p>
+
+    <h2>4. Permissions and why they exist</h2>
+    <ul>
+      <li><strong>Camera and microphone</strong> (requested at runtime): used
+        only for the local analysis described above.</li>
+      <li><strong>storage</strong>: saves your sensitivity settings locally.</li>
+      <li><strong>tabs</strong>: lets the toolbar popup find its own dashboard
+        tab and open Google Meet tabs so it can show session state and send
+        Start/Stop commands. It is not used to read browsing history or to
+        collect data.</li>
+      <li><strong>Host access to meet.google.com</strong>: injects the analysis
+        engine into Meet calls. VoiceShield does not run on any other site.</li>
+    </ul>
+
+    <h2>5. Sharing and sale</h2>
+    <p>
+      VoiceShield does not sell, rent, transfer, or share personal data. There
+      is no data to share: the audio, video, and metrics never leave your
+      device. No human reads your data.
+    </p>
+
+    <h2>6. Children</h2>
+    <p>
+      VoiceShield is a research prototype intended for general meeting use. It
+      is not directed at children and does not knowingly process children's
+      data.
+    </p>
+
+    <h2>7. Changes</h2>
+    <p>
+      If this policy changes, the effective date above will change and the new
+      version will be published at the same URL before a release that changes
+      data handling.
+    </p>
+
+    <h2>8. Contact</h2>
+    <p>
+      Questions about this policy: replace this line with the project's support
+      email before publishing. VoiceShield is a research prototype from the
+      Department of Data Science, ACE Engineering College.
+    </p>
+
+    <p class="meta">
+      Hosting note: this file is static and can be published at any public URL
+      (for example GitHub Pages). The Chrome Web Store listing must point to
+      that public URL. Do not upload this file inside the extension zip; it is
+      a listing document, not a runtime asset.
+    </p>
+  </body>
+</html>

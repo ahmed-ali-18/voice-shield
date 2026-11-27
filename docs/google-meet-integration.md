@@ -113,8 +113,8 @@ New events added to `utils/constants.js` (core engine still knows nothing about 
 - [ ] Stay silent → badge shows MUTED, Meet's own mic icon actually mutes
 - [ ] Manually click Meet's mute button yourself mid-call → VoiceShield should not immediately fight your manual override on the very next tick (see §9)
 - [ ] Leave the call → engine stops, badge disappears, no lingering camera/mic indicator
-- [ ] Deny camera or mic permission → graceful message, doesn't break the Meet call itself
-- [ ] Multiple Meet tabs open at once → each gets its own independent instance
+- [ ] Deny camera or mic permission → no mute click; sticky error; Suspend restores the prior state
+- [ ] Multiple Meet tabs open at once → one leader runs the engine; the others stand by; the dashboard pauses while a Meet tab owns the engine
 - [ ] Refresh the Meet tab mid-call → re-initializes cleanly
 
 ## 9. Manual-override behavior (decided)
@@ -125,3 +125,44 @@ implements design option (a): the manual override is respected, and the
 engine never fights a user who deliberately took control. The badge keeps
 showing what VoiceShield *wants* the state to be, so the divergence is
 visible.
+
+## 10. v0.9 call-safety hardening
+
+The 2026-11-27 remediation adds the following behavior on top of Milestone 1:
+
+- **Session generation token.** A leave during any startup `await` (permission
+  prompt, model load, device start) tears the session down; a stale startup can
+  never leave live tracks behind.
+- **Signal staleness.** The decision engine timestamps both metric sides and
+  runs a 250 ms heartbeat. A side older than 1 s is treated as "not speaking",
+  so a dead track or throttled tab cannot leave the gate ACTIVE.
+- **Guarded loops.** Vision and VAD loops stop on the first thrown error,
+  reset their trackers, and emit `VISION_ERROR` / `VAD_ERROR` so the gate fails
+  closed.
+- **Detection policy.** If the pipeline never starts, VoiceShield does not
+  touch Meet's mute and shows a sticky error with a Suspend action. If it dies
+  mid-call, it mutes once, then offers Suspend. Suspend restores the pre-session
+  mute state when it was readable.
+- **Adapter trust.** Candidates are scoped to the call toolbar, camera controls
+  are rejected, ambiguous candidates are never clicked, and every click is
+  read back after 150 ms. Non-English UIs use `data-is-muted` only when exactly
+  one toolbar candidate exists.
+- **Sync latch.** One click per desired transition; a click in the 400 ms
+  verify window blocks a second click; a manual override is armed from real
+  divergence and cleared by a decision change.
+- **Hidden-tab watchdog.** Hiding the tab force-mutes immediately (even over an
+  override); showing it re-enforces the last decision unless an override is
+  armed. `visibilitychange` is the primary guarantee because timers are
+  throttled in background tabs.
+- **Call detection hysteresis.** Two positive scans to enter, three negative
+  scans (or leaving the meeting URL) to exit; mutations are debounced, the
+  observer disconnects in-call, and hidden tabs do no scanning.
+- **Settings.** Persisted values are schema-validated and clamped; a
+  dashboard change is applied to a running Meet engine through
+  `chrome.storage.onChanged`.
+- **Single owner.** The background worker stores `vs_active_leader` in
+  `chrome.storage.session`. The first Meet tab claims it; others stand by and
+  re-claim when it dies. The dashboard pauses capture while a leader exists and
+  resumes what it had running when the leader leaves.
+- **Badge.** Sticky errors, a focusable Suspend button, `aria-live` status, and
+  desired-state semantics when an override diverges.
