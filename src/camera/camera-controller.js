@@ -1,6 +1,7 @@
 import { eventBus } from "../utils/event-bus.js";
 import { createLogger } from "../utils/logger.js";
 import { EVENTS, TARGET_FPS } from "../utils/constants.js";
+import { watchTrack } from "../utils/track-watchdog.js";
 
 const log = createLogger("camera");
 
@@ -25,6 +26,8 @@ const CAMERA_CONSTRAINTS = {
 let videoElement = null;
 let mediaStream = null;
 let isStarting = false;
+let startPromise = null;
+let detachTrackWatchdog = null;
 
 function friendlyErrorMessage(error) {
   switch (error.name) {
@@ -64,40 +67,79 @@ export function isCameraActive() {
 }
 
 export async function startCamera() {
-  if (isStarting || isCameraActive()) return;
+  if (isCameraActive()) return;
+  // Two callers can race here (a new session starting while an old one is
+  // still awaiting the permission prompt). Share the in-flight start instead
+  // of returning early with no stream or opening a second capture.
+  if (startPromise) return startPromise;
   if (!videoElement) {
     throw new Error("camera/: no <video> element bound — call bindVideoElement() first.");
   }
 
-  isStarting = true;
+  startPromise = (async () => {
+    isStarting = true;
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS);
+      videoElement.srcObject = mediaStream;
+      await videoElement.play();
+
+      const [track] = mediaStream.getVideoTracks();
+      const settings = track.getSettings();
+
+      detachTrackWatchdog = watchTrack(track, {
+        onEnded: () => {
+          if (!mediaStream) return;
+          const endedStream = mediaStream;
+          mediaStream = null;
+          detachTrackWatchdog = null;
+          endedStream.getTracks().forEach((endedTrack) => endedTrack.stop());
+          if (videoElement) videoElement.srcObject = null;
+          log.warn("Camera track ended — the camera was revoked or disconnected.");
+          eventBus.emit(EVENTS.CAMERA_ERROR, {
+            message:
+              "The camera stopped or was disconnected. Reconnect it and start the camera again.",
+          });
+        },
+        onMute: () => log.warn("Camera track muted (temporary device interruption)."),
+      });
+
+      log.info("Camera started", settings);
+      eventBus.emit(EVENTS.CAMERA_READY, {
+        width: settings.width,
+        height: settings.height,
+        frameRate: settings.frameRate,
+        deviceLabel: track.label || "Webcam",
+      });
+    } catch (error) {
+      log.error("Failed to start camera", error);
+      detachTrackWatchdog?.();
+      detachTrackWatchdog = null;
+      // `play()` can fail after getUserMedia succeeded; without this the camera
+      // track stays live (and the LED stays on) with no owner.
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((track) => track.stop());
+        mediaStream = null;
+      }
+      if (videoElement) videoElement.srcObject = null;
+      eventBus.emit(EVENTS.CAMERA_ERROR, { message: friendlyErrorMessage(error) });
+      throw error;
+    } finally {
+      isStarting = false;
+    }
+  })();
+
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS);
-    videoElement.srcObject = mediaStream;
-    await videoElement.play();
-
-    const [track] = mediaStream.getVideoTracks();
-    const settings = track.getSettings();
-
-    log.info("Camera started", settings);
-    eventBus.emit(EVENTS.CAMERA_READY, {
-      width: settings.width,
-      height: settings.height,
-      frameRate: settings.frameRate,
-      deviceLabel: track.label || "Webcam",
-    });
-  } catch (error) {
-    log.error("Failed to start camera", error);
-    eventBus.emit(EVENTS.CAMERA_ERROR, { message: friendlyErrorMessage(error) });
-    mediaStream = null;
-    throw error;
+    await startPromise;
   } finally {
-    isStarting = false;
+    startPromise = null;
   }
 }
 
 export function stopCamera() {
   if (!mediaStream) return;
 
+  detachTrackWatchdog?.();
+  detachTrackWatchdog = null;
   mediaStream.getTracks().forEach((track) => track.stop());
   mediaStream = null;
   if (videoElement) videoElement.srcObject = null;

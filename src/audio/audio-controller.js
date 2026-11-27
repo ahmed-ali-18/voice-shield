@@ -1,6 +1,7 @@
 import { eventBus } from "../utils/event-bus.js";
 import { createLogger } from "../utils/logger.js";
 import { EVENTS, MIC_STATUS } from "../utils/constants.js";
+import { watchTrack } from "../utils/track-watchdog.js";
 
 const log = createLogger("audio");
 
@@ -53,6 +54,8 @@ let sourceNode = null;
 let noiseGateNode = null;
 let processedDestinationNode = null;
 let previewEnabled = false;
+let detachTrackWatchdog = null;
+let startPromise = null;
 
 function friendlyErrorMessage(error) {
   switch (error.name) {
@@ -160,48 +163,75 @@ function buildEnhancementChain(context, source) {
 
 export async function startMicrophone() {
   if (isMicActive()) return;
+  // Share one in-flight start if two callers race (fast rejoin, popup toggle
+  // during startup). Opening a second mic stream would overwrite the first
+  // without stopping it.
+  if (startPromise) return startPromise;
+
+  startPromise = (async () => {
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
+
+      audioContext = new AudioContext();
+      if (audioContext.state === "suspended") {
+        await audioContext.resume();
+      }
+
+      sourceNode = audioContext.createMediaStreamSource(mediaStream);
+
+      // Raw tap for VAD — deliberately upstream of all DSP below.
+      analyserNode = audioContext.createAnalyser();
+      analyserNode.fftSize = 2048;
+      analyserNode.smoothingTimeConstant = 0; // vad/ does its own smoothing
+      sourceNode.connect(analyserNode);
+
+      // Enhancement + noise-gate chain feeding the "clean" processed output.
+      noiseGateNode = buildEnhancementChain(audioContext, sourceNode);
+      processedDestinationNode = audioContext.createMediaStreamDestination();
+      noiseGateNode.connect(processedDestinationNode);
+
+      if (previewEnabled) {
+        noiseGateNode.connect(audioContext.destination);
+      }
+
+      const [track] = mediaStream.getAudioTracks();
+      detachTrackWatchdog = watchTrack(track, {
+        onEnded: () => {
+          if (!mediaStream) return;
+          log.warn("Microphone track ended — the microphone was revoked or disconnected.");
+          cleanup();
+          eventBus.emit(EVENTS.MIC_ERROR, {
+            message:
+              "The microphone stopped or was disconnected. Reconnect it and start the microphone again.",
+          });
+        },
+        onMute: () => log.warn("Microphone track muted (temporary device interruption)."),
+      });
+
+      log.info("Microphone started", track.getSettings());
+
+      eventBus.emit(EVENTS.MIC_READY, {
+        deviceLabel: track.label || "Microphone",
+        sampleRate: audioContext.sampleRate,
+      });
+    } catch (error) {
+      log.error("Failed to start microphone", error);
+      eventBus.emit(EVENTS.MIC_ERROR, { message: friendlyErrorMessage(error) });
+      cleanup();
+      throw error;
+    }
+  })();
 
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
-
-    audioContext = new AudioContext();
-    if (audioContext.state === "suspended") {
-      await audioContext.resume();
-    }
-
-    sourceNode = audioContext.createMediaStreamSource(mediaStream);
-
-    // Raw tap for VAD — deliberately upstream of all DSP below.
-    analyserNode = audioContext.createAnalyser();
-    analyserNode.fftSize = 2048;
-    analyserNode.smoothingTimeConstant = 0; // vad/ does its own smoothing
-    sourceNode.connect(analyserNode);
-
-    // Enhancement + noise-gate chain feeding the "clean" processed output.
-    noiseGateNode = buildEnhancementChain(audioContext, sourceNode);
-    processedDestinationNode = audioContext.createMediaStreamDestination();
-    noiseGateNode.connect(processedDestinationNode);
-
-    if (previewEnabled) {
-      noiseGateNode.connect(audioContext.destination);
-    }
-
-    const [track] = mediaStream.getAudioTracks();
-    log.info("Microphone started", track.getSettings());
-
-    eventBus.emit(EVENTS.MIC_READY, {
-      deviceLabel: track.label || "Microphone",
-      sampleRate: audioContext.sampleRate,
-    });
-  } catch (error) {
-    log.error("Failed to start microphone", error);
-    eventBus.emit(EVENTS.MIC_ERROR, { message: friendlyErrorMessage(error) });
-    cleanup();
-    throw error;
+    await startPromise;
+  } finally {
+    startPromise = null;
   }
 }
 
 function cleanup() {
+  detachTrackWatchdog?.();
+  detachTrackWatchdog = null;
   if (sourceNode) sourceNode.disconnect();
   if (audioContext) audioContext.close();
   if (mediaStream) mediaStream.getTracks().forEach((track) => track.stop());

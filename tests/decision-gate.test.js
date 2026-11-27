@@ -132,3 +132,81 @@ test("VISION_ERROR fails the gate closed immediately", () => {
   stopDecisionEngine();
   resetThresholds();
 });
+
+test("VAD_ERROR fails the gate closed immediately", () => {
+  setThreshold("HOLD_TIME_MS", 0);
+  startDecisionEngine();
+
+  for (let i = 0; i < 5; i++) {
+    faceUpdate(i, 0.9);
+    audioUpdate(0.9);
+  }
+  assert.equal(lastDecision().micStatus, MIC_STATUS.ACTIVE);
+
+  eventBus.emit(EVENTS.VAD_ERROR, { message: "boom" });
+  assert.equal(lastDecision().micStatus, MIC_STATUS.MUTED);
+  stopDecisionEngine();
+  resetThresholds();
+});
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+test("stale face metrics cannot keep the gate open", async () => {
+  setThreshold("HOLD_TIME_MS", 0);
+  startDecisionEngine();
+
+  for (let i = 0; i < 5; i++) {
+    faceUpdate(i, 0.9);
+    audioUpdate(0.9);
+  }
+  assert.equal(lastDecision().micStatus, MIC_STATUS.ACTIVE);
+
+  // Keep audio fresh while the face side goes silent.
+  const audioTimer = setInterval(() => audioUpdate(0.9), 50);
+  await sleep(1500);
+  clearInterval(audioTimer);
+
+  assert.equal(lastDecision().micStatus, MIC_STATUS.MUTED);
+  stopDecisionEngine();
+  resetThresholds();
+});
+
+test("stale audio metrics cannot keep the gate open", async () => {
+  setThreshold("HOLD_TIME_MS", 0);
+  startDecisionEngine();
+
+  for (let i = 0; i < 5; i++) {
+    faceUpdate(i, 0.9);
+    audioUpdate(0.9);
+  }
+  assert.equal(lastDecision().micStatus, MIC_STATUS.ACTIVE);
+
+  // Keep the face fresh while the audio side goes silent.
+  let frame = 0;
+  const faceTimer = setInterval(() => faceUpdate(frame++, 0.9), 50);
+  await sleep(1500);
+  clearInterval(faceTimer);
+
+  assert.equal(lastDecision().micStatus, MIC_STATUS.MUTED);
+  stopDecisionEngine();
+  resetThresholds();
+});
+
+test("heartbeat re-evaluates when no metrics arrive", async () => {
+  setThreshold("HOLD_TIME_MS", 0);
+  let decisions = 0;
+  const countListener = eventBus.on(EVENTS.DECISION_UPDATED, () => {
+    decisions += 1;
+  });
+
+  startDecisionEngine();
+  const afterStart = decisions;
+  await sleep(400);
+
+  assert.ok(decisions > afterStart, "heartbeat must emit without metric events");
+  countListener();
+  stopDecisionEngine();
+  resetThresholds();
+});

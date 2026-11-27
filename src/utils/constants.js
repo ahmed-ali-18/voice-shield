@@ -22,6 +22,7 @@ export const EVENTS = Object.freeze({
   VISION_MODEL_LOADING: "vision:model-loading",
   VISION_MODEL_READY: "vision:model-ready",
   VISION_ERROR: "vision:error",
+  VAD_ERROR: "vad:error",
   SETTINGS_UPDATED: "settings:updated",
 
   // Platform integration (src/integrations/*) — the core engine above never
@@ -75,3 +76,13 @@ export const DEFAULT_THRESHOLDS = Object.freeze({
 });
 
 export const TARGET_FPS = 30;
+
+// If either side's metrics are older than this, the gate treats that side as
+// "not speaking". Without it, a camera/mic that stops producing events (track
+// ended, background-tab rAF throttle) would freeze the last reading — possibly
+// ACTIVE — forever.
+export const METRICS_STALENESS_MS = 1000;
+
+// The decision engine re-evaluates on every metrics event, but it also runs a
+// slow heartbeat so staleness can close the gate even when no events arrive.
+export const DECISION_HEARTBEAT_MS = 250;

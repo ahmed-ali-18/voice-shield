@@ -1,6 +1,11 @@
 import { eventBus } from "../utils/event-bus.js";
 import { createLogger } from "../utils/logger.js";
-import { EVENTS, MIC_STATUS } from "../utils/constants.js";
+import {
+  EVENTS,
+  MIC_STATUS,
+  METRICS_STALENESS_MS,
+  DECISION_HEARTBEAT_MS,
+} from "../utils/constants.js";
 import { getThresholds } from "../utils/settings-store.js";
 import { createHoldTimeGate } from "../utils/hold-time-gate.js";
 import { createAvSyncDetector } from "./av-sync-detector.js";
@@ -47,11 +52,21 @@ let latestAudioMetrics = EMPTY_AUDIO_METRICS;
 let holdGate = null;
 let avSyncDetector = null;
 let lastSync = { syncScore: 1, hasEnoughHistory: false };
+let lastFaceMetricsAt = 0;
+let lastAudioMetricsAt = 0;
+let heartbeatHandle = null;
 let running = false;
 
 function evaluate() {
-  const visualSpeaking = computeVisualSpeaking(latestFaceMetrics);
-  const voiceActive = latestAudioMetrics.voiceActive;
+  const now = performance.now();
+  const faceFresh = now - lastFaceMetricsAt <= METRICS_STALENESS_MS;
+  const audioFresh = now - lastAudioMetricsAt <= METRICS_STALENESS_MS;
+
+  // A side whose metrics have gone stale is treated as "not speaking", even
+  // if the last snapshot said otherwise. This is the fail-closed backstop for
+  // a track that ended or a tab whose rAF loop was throttled.
+  const visualSpeaking = faceFresh && computeVisualSpeaking(latestFaceMetrics);
+  const voiceActive = audioFresh && latestAudioMetrics.voiceActive;
 
   // lastSync is refreshed once per face tick (see the FACE_METRICS_UPDATED
   // handler) so both series are sampled at the same rate and time-aligned.
@@ -72,7 +87,14 @@ function evaluate() {
     voiceActive,
   });
 
-  eventBus.emit(EVENTS.DECISION_UPDATED, { visualSpeaking, voiceActive, syncScore, micStatus, confidence });
+  eventBus.emit(EVENTS.DECISION_UPDATED, {
+    visualSpeaking,
+    voiceActive,
+    syncScore,
+    micStatus,
+    confidence,
+    syncWarmup: !hasEnoughHistory,
+  });
 }
 
 export function isDecisionEngineRunning() {
@@ -89,18 +111,29 @@ export function startDecisionEngine() {
   lastSync = { syncScore: 1, hasEnoughHistory: false };
   latestFaceMetrics = EMPTY_FACE_METRICS;
   latestAudioMetrics = EMPTY_AUDIO_METRICS;
+  lastFaceMetricsAt = 0;
+  lastAudioMetricsAt = 0;
   log.info("Decision engine started.");
   evaluate(); // emit an initial MUTED reading right away
+
+  // Heartbeat: staleness must be able to close the gate even when no new
+  // metrics arrive (track loss, throttled tab). Cheap: one evaluate per 250ms.
+  heartbeatHandle = setInterval(evaluate, DECISION_HEARTBEAT_MS);
 }
 
 export function stopDecisionEngine() {
   running = false;
+  if (heartbeatHandle !== null) {
+    clearInterval(heartbeatHandle);
+    heartbeatHandle = null;
+  }
   log.info("Decision engine stopped.");
 }
 
 eventBus.on(EVENTS.FACE_METRICS_UPDATED, (detail) => {
   if (!running) return;
   latestFaceMetrics = detail;
+  lastFaceMetricsAt = performance.now();
   // Pair lip + latest audio at the face-update rate only — see evaluate().
   lastSync = avSyncDetector.update(
     detail.speechPatternScore ?? 0,
@@ -112,6 +145,7 @@ eventBus.on(EVENTS.FACE_METRICS_UPDATED, (detail) => {
 eventBus.on(EVENTS.AUDIO_METRICS_UPDATED, (detail) => {
   if (!running) return;
   latestAudioMetrics = detail;
+  lastAudioMetricsAt = performance.now();
   evaluate();
 });
 
@@ -120,6 +154,7 @@ eventBus.on(EVENTS.AUDIO_METRICS_UPDATED, (detail) => {
 // a correlation window mixing old and new signal.
 eventBus.on(EVENTS.CAMERA_STOPPED, () => {
   latestFaceMetrics = EMPTY_FACE_METRICS;
+  lastFaceMetricsAt = 0;
   avSyncDetector?.reset();
   lastSync = { syncScore: 1, hasEnoughHistory: false };
   if (running) evaluate();
@@ -127,6 +162,7 @@ eventBus.on(EVENTS.CAMERA_STOPPED, () => {
 
 eventBus.on(EVENTS.CAMERA_ERROR, () => {
   latestFaceMetrics = EMPTY_FACE_METRICS;
+  lastFaceMetricsAt = 0;
   avSyncDetector?.reset();
   lastSync = { syncScore: 1, hasEnoughHistory: false };
   if (running) evaluate();
@@ -134,6 +170,7 @@ eventBus.on(EVENTS.CAMERA_ERROR, () => {
 
 eventBus.on(EVENTS.MIC_STOPPED, () => {
   latestAudioMetrics = EMPTY_AUDIO_METRICS;
+  lastAudioMetricsAt = 0;
   avSyncDetector?.reset();
   lastSync = { syncScore: 1, hasEnoughHistory: false };
   if (running) evaluate();
@@ -141,6 +178,15 @@ eventBus.on(EVENTS.MIC_STOPPED, () => {
 
 eventBus.on(EVENTS.MIC_ERROR, () => {
   latestAudioMetrics = EMPTY_AUDIO_METRICS;
+  lastAudioMetricsAt = 0;
+  avSyncDetector?.reset();
+  lastSync = { syncScore: 1, hasEnoughHistory: false };
+  if (running) evaluate();
+});
+
+eventBus.on(EVENTS.VAD_ERROR, () => {
+  latestAudioMetrics = EMPTY_AUDIO_METRICS;
+  lastAudioMetricsAt = 0;
   avSyncDetector?.reset();
   lastSync = { syncScore: 1, hasEnoughHistory: false };
   if (running) evaluate();
@@ -148,6 +194,7 @@ eventBus.on(EVENTS.MIC_ERROR, () => {
 
 eventBus.on(EVENTS.VISION_ERROR, () => {
   latestFaceMetrics = EMPTY_FACE_METRICS;
+  lastFaceMetricsAt = 0;
   avSyncDetector?.reset();
   lastSync = { syncScore: 1, hasEnoughHistory: false };
   if (running) evaluate();

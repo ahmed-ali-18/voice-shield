@@ -4,6 +4,7 @@ import { EVENTS } from "../utils/constants.js";
 import { getThresholds } from "../utils/settings-store.js";
 import { resizeCanvasToElement } from "../utils/canvas.js";
 import { createHoldTimeGate } from "../utils/hold-time-gate.js";
+import { runGuardedLoop } from "../utils/guarded-loop.js";
 import { getAnalyser, isMicActive } from "../audio/audio-controller.js";
 import {
   computeRMSLevel,
@@ -24,7 +25,7 @@ const log = createLogger("vad");
 
 let canvas = null;
 let ctx = null;
-let rafHandle = null;
+let loopHandle = null;
 let running = false;
 let noiseFloorTracker = null;
 let holdGate = null;
@@ -57,32 +58,42 @@ export function startVad() {
 
   resizeCanvasToElement(canvas, canvas.parentElement);
 
-  const loop = () => {
-    if (!running) return;
+  loopHandle = runGuardedLoop(
+    () => {
+      analyser.getByteTimeDomainData(timeDomainBuffer);
 
-    analyser.getByteTimeDomainData(timeDomainBuffer);
+      const rms = computeRMSLevel(timeDomainBuffer);
+      const noiseFloor = noiseFloorTracker.update(rms);
+      const vadScore = energyToSpeechProbability(rms, noiseFloor);
+      const instantaneousActive = vadScore >= getThresholds().VAD_ACTIVITY_THRESHOLD;
+      const voiceActive = holdGate.update(instantaneousActive, performance.now());
 
-    const rms = computeRMSLevel(timeDomainBuffer);
-    const noiseFloor = noiseFloorTracker.update(rms);
-    const vadScore = energyToSpeechProbability(rms, noiseFloor);
-    const instantaneousActive = vadScore >= getThresholds().VAD_ACTIVITY_THRESHOLD;
-    const voiceActive = holdGate.update(instantaneousActive, performance.now());
+      eventBus.emit(EVENTS.AUDIO_METRICS_UPDATED, { audioLevel: rms, vadScore, voiceActive });
 
-    eventBus.emit(EVENTS.AUDIO_METRICS_UPDATED, { audioLevel: rms, vadScore, voiceActive });
-
-    drawWaveform(ctx, timeDomainBuffer, { voiceActive });
-
-    rafHandle = requestAnimationFrame(loop);
-  };
-
-  rafHandle = requestAnimationFrame(loop);
+      drawWaveform(ctx, timeDomainBuffer, { voiceActive });
+    },
+    (error) => {
+      // A crashed analysis loop must not leave the last voiceActive reading
+      // frozen on the gate. Stop, reset, and report so decision/ fails closed.
+      log.error("VAD loop crashed — stopping VAD and failing closed.", error);
+      running = false;
+      loopHandle = null;
+      noiseFloorTracker = null;
+      holdGate = null;
+      if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      eventBus.emit(EVENTS.VAD_ERROR, {
+        message:
+          "Voice activity detection failed; the gate is closed (MUTED). Toggle the microphone off/on to retry.",
+      });
+    }
+  );
   log.info("VAD loop started.");
 }
 
 export function stopVad() {
   running = false;
-  if (rafHandle) cancelAnimationFrame(rafHandle);
-  rafHandle = null;
+  loopHandle?.stop();
+  loopHandle = null;
   if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height);
   log.info("VAD loop stopped.");
 }

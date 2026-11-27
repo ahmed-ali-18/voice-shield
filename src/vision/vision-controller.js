@@ -12,6 +12,7 @@ import {
 } from "./metrics-extractor.js";
 import { createSpeechPatternDetector } from "./speech-pattern-detector.js";
 import { resizeCanvasToElement } from "../utils/canvas.js";
+import { runGuardedLoop } from "../utils/guarded-loop.js";
 import { drawFaceOverlay } from "./landmark-renderer.js";
 
 const log = createLogger("vision");
@@ -27,7 +28,7 @@ const log = createLogger("vision");
 
 let canvas = null;
 let ctx = null;
-let rafHandle = null;
+let loopHandle = null;
 let running = false;
 let lastVideoTime = -1;
 
@@ -86,10 +87,8 @@ export async function startVision() {
   speechPatternDetector.reset();
   lastVideoTime = -1;
 
-  const loop = () => {
-    if (!running) return;
-
-    try {
+  loopHandle = runGuardedLoop(
+    () => {
       // detectForVideo requires a new frame each call; skip if the video
       // hasn't advanced (e.g. tab backgrounded) to avoid redundant inference.
       if (videoElement.readyState >= 2 && videoElement.currentTime !== lastVideoTime) {
@@ -97,7 +96,8 @@ export async function startVision() {
         const result = faceLandmarker.detectForVideo(videoElement, performance.now());
         processResult(result, videoElement);
       }
-    } catch (error) {
+    },
+    (error) => {
       // A crashed inference loop must not leave stale "speaking" metrics
       // frozen on the gate — stop, reset, and report so the decision engine
       // fails closed (see its VISION_ERROR handler).
@@ -106,23 +106,20 @@ export async function startVision() {
       lipMovementTracker.reset();
       speechPatternDetector.reset();
       eventBus.emit(EVENTS.VISION_ERROR, {
-        message: "Vision processing failed unexpectedly; the gate is closed (MUTED). Toggle the camera off/on to retry.",
+        message:
+          "Vision processing failed unexpectedly; the gate is closed (MUTED). Toggle the camera off/on to retry.",
       });
-      return;
     }
-
-    rafHandle = requestAnimationFrame(loop);
-  };
+  );
 
   resizeCanvasToElement(canvas, videoElement);
-  rafHandle = requestAnimationFrame(loop);
   log.info("Vision loop started.");
 }
 
 export function stopVision() {
   running = false;
-  if (rafHandle) cancelAnimationFrame(rafHandle);
-  rafHandle = null;
+  loopHandle?.stop();
+  loopHandle = null;
   if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height);
   log.info("Vision loop stopped.");
 }
