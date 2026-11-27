@@ -54,15 +54,29 @@ function sendBackground(message) {
 async function fetchSessions() {
   const response = await sendBackground({ vsType: "VS_GET_STATE" });
   if (!response?.ok) {
-    return { sessions: [], error: response?.error ?? "Background worker unreachable." };
+    return {
+      sessions: [],
+      leader: null,
+      error: response?.error ?? "Background worker unreachable.",
+    };
   }
-  return { sessions: response.sessions ?? [], error: null };
+  return {
+    sessions: response.sessions ?? [],
+    leader: response.leader ?? null,
+    error: null,
+  };
 }
 
-function pickPrimary(sessions) {
+function pickPrimary(sessions, leader) {
   const active = sessions.filter(
     (s) => s.engineReady && (s.inCall || s.source === "dashboard")
   );
+
+  if (leader) {
+    const leaderSession = active.find((s) => s.tabId === leader.tabId);
+    if (leaderSession) return leaderSession;
+  }
+
   active.sort((a, b) => (STATUS_ORDER[a.kind] ?? 9) - (STATUS_ORDER[b.kind] ?? 9));
   return active[0] ?? null;
 }
@@ -83,11 +97,18 @@ function setMetric(element, text, isOn) {
   element.querySelector(".p-metric__value").textContent = text;
 }
 
-function render(sessions) {
-  primarySession = pickPrimary(sessions);
+function render(sessions, leader = null) {
+  primarySession = pickPrimary(sessions, leader);
+  const isStandby =
+    primarySession?.kind === "meet" && primarySession.isLeader === false;
+  const isSuspended = primarySession?.suspended === true;
 
   if (!primarySession) {
     setPill("idle", "NO SESSION");
+  } else if (isStandby) {
+    setPill("idle", "STANDBY");
+  } else if (isSuspended) {
+    setPill("idle", "SUSPENDED");
   } else if (primarySession.lastError) {
     setPill("error", "ERROR");
   } else if (primarySession.cameraActive || primarySession.micActive || primarySession.visionReady) {
@@ -103,6 +124,20 @@ function render(sessions) {
     setMetric(els.metricFace, "-", false);
     setMetric(els.metricVoice, "-", false);
     setMetric(els.metricSync, "-", false);
+  } else if (isStandby) {
+    els.gate.dataset.status = "muted";
+    els.gateStatus.textContent = "STANDBY";
+    setConfidence(0);
+    setMetric(els.metricFace, "-", false);
+    setMetric(els.metricVoice, "-", false);
+    setMetric(els.metricSync, "-", false);
+  } else if (isSuspended) {
+    els.gate.dataset.status = "muted";
+    els.gateStatus.textContent = "SUSPENDED";
+    setConfidence(0);
+    setMetric(els.metricFace, "-", false);
+    setMetric(els.metricVoice, "-", false);
+    setMetric(els.metricSync, "-", false);
   } else {
     const isActive = primarySession.micStatus === "ACTIVE";
     els.gate.dataset.status = isActive ? "active" : "muted";
@@ -110,13 +145,17 @@ function render(sessions) {
     setConfidence(primarySession.confidence ?? 0);
     setMetric(els.metricFace, primarySession.faceDetected ? "YES" : "no", !!primarySession.faceDetected);
     setMetric(els.metricVoice, primarySession.voiceActive ? "YES" : "no", !!primarySession.voiceActive);
-    const syncPct = Math.round((primarySession.syncScore ?? 0) * 100);
-    setMetric(els.metricSync, `${syncPct}%`, syncPct > 0);
+    if (primarySession.syncWarmup) {
+      setMetric(els.metricSync, "warm", false);
+    } else {
+      const syncPct = Math.round((primarySession.syncScore ?? 0) * 100);
+      setMetric(els.metricSync, `${syncPct}%`, syncPct > 0);
+    }
   }
 
   const hasSession = !!primarySession;
-  els.cameraBtn.disabled = !hasSession || busy;
-  els.micBtn.disabled = !hasSession || busy;
+  els.cameraBtn.disabled = !hasSession || busy || isStandby || isSuspended;
+  els.micBtn.disabled = !hasSession || busy || isStandby || isSuspended;
   if (hasSession && !busy) {
     const isMeet = primarySession.kind === "meet";
     const cameraLabel = isMeet ? "Analysis Camera" : "Camera";
@@ -126,7 +165,7 @@ function render(sessions) {
     els.micBtn.textContent = primarySession.micActive ? `Stop ${micLabel}` : `Start ${micLabel}`;
     els.micBtn.classList.toggle("p-btn--active", primarySession.micActive);
     const tooltip = isMeet
-      ? "Controls VoiceShield's analysis capture — never the call's own audio."
+      ? "Controls VoiceShield's analysis capture. Stopping it mutes your call mic."
       : "";
     els.cameraBtn.title = tooltip;
     els.micBtn.title = tooltip;
@@ -147,7 +186,11 @@ function render(sessions) {
     : "not running";
 
   els.sessionMeet.dataset.active = String(!!meetSession);
-  els.sessionMeetState.textContent = meetSession ? "in call" : "not in call";
+  els.sessionMeetState.textContent = meetSession
+    ? meetSession.isLeader === false
+      ? "standby"
+      : "in call"
+    : "not in call";
 
   if (!primarySession) {
     const stale = sessions.some((s) => s.stale);
@@ -160,29 +203,55 @@ function render(sessions) {
     return;
   }
 
+  if (isStandby) {
+    els.statusLine.textContent =
+      "This tab is on standby — the engine is active in another Meet tab.";
+    els.statusLine.style.color = "";
+    return;
+  }
+
+  if (isSuspended) {
+    els.statusLine.textContent =
+      "VoiceShield is suspended for this call. Rejoin to re-enable it.";
+    els.statusLine.style.color = "";
+    return;
+  }
+
   const errorText = primarySession.lastError ?? "";
   els.statusLine.textContent = errorText;
   els.statusLine.style.color = errorText ? "" : "transparent";
 }
 
+let refreshing = false;
+
 async function refresh() {
-  let sessions = [];
-  let error = null;
+  if (refreshing) return; // the background can take >500ms with several tabs
+  refreshing = true;
+
   try {
-    ({ sessions, error } = await fetchSessions());
-  } catch (err) {
-    log.warn("Failed to fetch sessions", err);
-    error = err?.message ?? String(err);
+    let sessions = [];
+    let leader = null;
+    let error = null;
+    try {
+      ({ sessions, leader, error } = await fetchSessions());
+    } catch (err) {
+      log.warn("Failed to fetch sessions", err);
+      error = err?.message ?? String(err);
+    }
+    if (error && sessions.length === 0) {
+      els.statusLine.textContent = error;
+      els.statusLine.style.color = "";
+    }
+    render(sessions, leader);
+  } finally {
+    refreshing = false;
   }
-  if (error && sessions.length === 0) {
-    els.statusLine.textContent = error;
-    els.statusLine.style.color = "";
-  }
-  render(sessions);
 }
 
 async function runCommand(command) {
   if (busy || !primarySession) return;
+  if (primarySession.kind === "meet" && primarySession.isLeader === false) return;
+  if (primarySession.suspended === true) return;
   busy = true;
   els.cameraBtn.disabled = true;
   els.micBtn.disabled = true;

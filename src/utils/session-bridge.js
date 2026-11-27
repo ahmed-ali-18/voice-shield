@@ -35,8 +35,13 @@ const snapshot = {
   micStatus: MIC_STATUS.MUTED,
   confidence: 0,
   syncScore: 0,
+  syncWarmup: false,
   inCall: false,
   lastError: null,
+  vadReady: false,
+  suspended: false,
+  isLeader: true,
+  diagnostics: null,
 };
 
 function emitError(message) {
@@ -50,9 +55,13 @@ function bindEvents() {
   });
   eventBus.on(EVENTS.CAMERA_STOPPED, () => {
     snapshot.cameraActive = false;
+    snapshot.faceDetected = false;
+    snapshot.visionReady = false;
   });
   eventBus.on(EVENTS.CAMERA_ERROR, (detail) => {
     snapshot.cameraActive = false;
+    snapshot.faceDetected = false;
+    snapshot.visionReady = false;
     emitError(detail?.message ?? "Camera error.");
   });
 
@@ -62,9 +71,13 @@ function bindEvents() {
   });
   eventBus.on(EVENTS.MIC_STOPPED, () => {
     snapshot.micActive = false;
+    snapshot.voiceActive = false;
+    snapshot.vadReady = false;
   });
   eventBus.on(EVENTS.MIC_ERROR, (detail) => {
     snapshot.micActive = false;
+    snapshot.voiceActive = false;
+    snapshot.vadReady = false;
     emitError(detail?.message ?? "Microphone error.");
   });
 
@@ -76,7 +89,14 @@ function bindEvents() {
   });
   eventBus.on(EVENTS.VISION_ERROR, (detail) => {
     snapshot.visionReady = false;
+    snapshot.faceDetected = false;
     emitError(detail?.message ?? "Vision error.");
+  });
+
+  eventBus.on(EVENTS.VAD_ERROR, (detail) => {
+    snapshot.vadReady = false;
+    snapshot.voiceActive = false;
+    emitError(detail?.message ?? "Voice activity detection error.");
   });
 
   eventBus.on(EVENTS.FACE_METRICS_UPDATED, (detail) => {
@@ -84,6 +104,7 @@ function bindEvents() {
   });
 
   eventBus.on(EVENTS.AUDIO_METRICS_UPDATED, (detail) => {
+    snapshot.vadReady = true;
     snapshot.voiceActive = detail.voiceActive;
   });
 
@@ -91,6 +112,7 @@ function bindEvents() {
     snapshot.micStatus = detail.micStatus;
     snapshot.confidence = detail.confidence ?? 0;
     snapshot.syncScore = detail.syncScore ?? 0;
+    snapshot.syncWarmup = detail.syncWarmup ?? false;
     snapshot.voiceActive = detail.voiceActive;
   });
 
@@ -116,7 +138,21 @@ function getState() {
   };
 }
 
+/**
+ * Lets an engine host add/refresh plain, serializable metadata that belongs to
+ * the session but is not a core-engine event (leader state, suspension,
+ * platform diagnostics). Never pass DOM nodes or MediaStreams here.
+ */
+export function setSessionMeta(patch) {
+  if (!patch || typeof patch !== "object") return;
+  Object.assign(snapshot, patch);
+}
+
 async function runCommand(command) {
+  if (snapshot.suspended) {
+    return { ok: false, error: "VoiceShield is suspended for this call. Rejoin to re-enable." };
+  }
+
   switch (command) {
     case "toggle-camera":
       return { ok: true, result: await toggleCamera() };
