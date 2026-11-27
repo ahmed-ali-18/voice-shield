@@ -1,11 +1,13 @@
 import { eventBus } from "../utils/event-bus.js";
 import { createLogger } from "../utils/logger.js";
 import { EVENTS, MIC_STATUS } from "../utils/constants.js";
-import { getThresholds } from "../utils/settings-store.js";
+import { getThresholds, initSettingsSync } from "../utils/settings-store.js";
 import {
   bindVideoElement,
   toggleCamera,
   isCameraActive,
+  startCamera,
+  stopCamera,
 } from "../camera/camera-controller.js";
 import {
   bindCanvasElement,
@@ -15,6 +17,8 @@ import {
 import {
   toggleMicrophone,
   isMicActive,
+  startMicrophone,
+  stopMicrophone,
 } from "../audio/audio-controller.js";
 import {
   bindCanvasElement as bindVadCanvasElement,
@@ -44,6 +48,13 @@ const log = createLogger("ui/dashboard");
 const pipelinePill = document.getElementById("pipeline-pill");
 const pipelinePillLabel = document.getElementById("pipeline-pill-label");
 const eventLog = document.getElementById("event-log");
+
+// --- single-owner coordination (VS-12) -------------------------------------
+let pausedByLeader = false;
+let pausedHadCamera = false;
+let pausedHadMic = false;
+let leaderPollHandle = null;
+let leaderBanner = null;
 
 const videoStage = document.getElementById("video-stage");
 const webcamVideo = document.getElementById("webcam-video");
@@ -97,6 +108,133 @@ function setPipelineState(state, label) {
   pipelinePillLabel.textContent = label;
 }
 
+function sendRuntimeMessage(message, timeoutMs = 1200) {
+  return new Promise((resolve) => {
+    if (!globalThis.chrome?.runtime?.sendMessage) {
+      resolve(null);
+      return;
+    }
+
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve(null);
+    }, timeoutMs);
+
+    try {
+      chrome.runtime.sendMessage(message, (response) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(chrome.runtime.lastError ? null : response ?? null);
+      });
+    } catch {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(null);
+      }
+    }
+  });
+}
+
+function ensureLeaderBanner() {
+  if (leaderBanner) return leaderBanner;
+
+  leaderBanner = document.createElement("div");
+  leaderBanner.id = "leader-pause-banner";
+  leaderBanner.setAttribute("role", "status");
+  leaderBanner.textContent =
+    "VoiceShield is active in a Meet call — dashboard capture is paused to avoid double camera/mic use.";
+  Object.assign(leaderBanner.style, {
+    position: "fixed",
+    top: "16px",
+    left: "50%",
+    transform: "translateX(-50%)",
+    zIndex: "9999",
+    display: "none",
+    padding: "10px 16px",
+    borderRadius: "10px",
+    background: "rgba(10, 13, 18, 0.94)",
+    border: "1px solid rgba(255,255,255,0.14)",
+    color: "#e7ecf2",
+    font: "12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+  });
+  document.body.appendChild(leaderBanner);
+  return leaderBanner;
+}
+
+function setLeaderBannerVisible(visible) {
+  ensureLeaderBanner().style.display = visible ? "block" : "none";
+}
+
+function pauseForLeader() {
+  if (pausedByLeader) return;
+  pausedByLeader = true;
+  pausedHadCamera = isCameraActive();
+  pausedHadMic = isMicActive();
+
+  setLeaderBannerVisible(true);
+  appendLogEntry("Another tab owns the camera/mic — dashboard capture paused.", "system");
+
+  stopVision();
+  stopMicrophone();
+  stopCamera();
+
+  // The stop handlers re-enable the buttons; disable them after, because
+  // starting capture here would defeat the single-owner rule.
+  cameraToggleBtn.disabled = true;
+  micToggleBtn.disabled = true;
+  setPipelineState("idle", "PAUSED — VOICESHIELD ACTIVE IN A MEET CALL");
+}
+
+async function resumeAfterLeader() {
+  if (!pausedByLeader) return;
+  pausedByLeader = false;
+  setLeaderBannerVisible(false);
+  cameraToggleBtn.disabled = false;
+  micToggleBtn.disabled = false;
+
+  const hadCamera = pausedHadCamera;
+  const hadMic = pausedHadMic;
+  pausedHadCamera = false;
+  pausedHadMic = false;
+
+  appendLogEntry("Meet call ended — resuming dashboard capture.", "system");
+  setPipelineState("idle", "MODULE 6 — CAMERA + MIC READY TO START");
+
+  if (hadMic) {
+    try {
+      await startMicrophone();
+    } catch (error) {
+      appendLogEntry(`Microphone resume error: ${error.message}`, "error");
+    }
+  }
+
+  if (hadCamera) {
+    try {
+      await startCamera();
+    } catch (error) {
+      appendLogEntry(`Camera resume error: ${error.message}`, "error");
+    }
+  }
+}
+
+async function checkLeaderOwnership() {
+  const reply = await sendRuntimeMessage({ vsType: "VS_GET_LEADER" });
+  if (!reply?.ok) return;
+
+  if (reply.leader && !pausedByLeader) pauseForLeader();
+  else if (!reply.leader && pausedByLeader) await resumeAfterLeader();
+}
+
+function initLeaderWatch() {
+  if (!globalThis.chrome?.runtime?.sendMessage) return;
+  checkLeaderOwnership();
+  leaderPollHandle = setInterval(checkLeaderOwnership, 2000);
+}
+
 function renderFaceMetrics(detail) {
   metricFaceDetected.textContent = detail.faceDetected ? "YES" : "NO";
   metricFaceDetected.classList.toggle("metric-value--muted", !detail.faceDetected);
@@ -141,7 +279,14 @@ function renderAudioMetrics({ audioLevel, vadScore, voiceActive }) {
  * Renders a decision-engine update. Wired now so Module 5 (decision engine)
  * can call `eventBus.emit(EVENTS.DECISION_UPDATED, {...})` with zero UI changes.
  */
-function renderDecision({ visualSpeaking, voiceActive, syncScore, micStatus, confidence }) {
+function renderDecision({
+  visualSpeaking,
+  voiceActive,
+  syncScore,
+  micStatus,
+  confidence,
+  syncWarmup,
+}) {
   logicVisual.dataset.value = String(visualSpeaking);
   logicVisual.querySelector(".logic-term__value").textContent = visualSpeaking ? "TRUE" : "FALSE";
 
@@ -149,9 +294,16 @@ function renderDecision({ visualSpeaking, voiceActive, syncScore, micStatus, con
   logicAudio.querySelector(".logic-term__value").textContent = voiceActive ? "TRUE" : "FALSE";
 
   const syncPct = Math.round((syncScore ?? 0) * 100);
-  const syncPasses = (syncScore ?? 0) >= getThresholds().SYNC_THRESHOLD;
-  logicSync.dataset.value = String(syncPasses);
-  logicSync.querySelector(".logic-term__value").textContent = `${syncPct}%`;
+  if (syncWarmup) {
+    // During warmup the gate deliberately passes sync unconditionally; showing
+    // FAIL here would contradict an ACTIVE gate.
+    logicSync.dataset.value = "warmup";
+    logicSync.querySelector(".logic-term__value").textContent = "WARMING";
+  } else {
+    const syncPasses = (syncScore ?? 0) >= getThresholds().SYNC_THRESHOLD;
+    logicSync.dataset.value = String(syncPasses);
+    logicSync.querySelector(".logic-term__value").textContent = `${syncPct}%`;
+  }
 
   const isActive = micStatus === MIC_STATUS.ACTIVE;
   logicResult.dataset.value = String(isActive);
@@ -264,6 +416,7 @@ eventBus.on(EVENTS.MIC_ERROR, (detail) => {
 eventBus.on(EVENTS.AUDIO_METRICS_UPDATED, renderAudioMetrics);
 
 cameraToggleBtn.addEventListener("click", async () => {
+  if (pausedByLeader) return;
   cameraToggleBtn.disabled = true;
   cameraToggleBtn.textContent = isCameraActive() ? "Stopping…" : "Requesting access…";
   try {
@@ -274,6 +427,7 @@ cameraToggleBtn.addEventListener("click", async () => {
 });
 
 micToggleBtn.addEventListener("click", async () => {
+  if (pausedByLeader) return;
   micToggleBtn.disabled = true;
   micToggleBtn.textContent = isMicActive() ? "Stopping…" : "Requesting access…";
   try {
@@ -286,6 +440,13 @@ micToggleBtn.addEventListener("click", async () => {
 // --- Module 1 boot sequence ---
 async function boot() {
   log.info("Dashboard shell ready.");
+
+  const buildTag = document.getElementById("build-tag");
+  const manifestVersion = globalThis.chrome?.runtime?.getManifest?.()?.version;
+  if (buildTag && manifestVersion) {
+    buildTag.textContent = `v${manifestVersion} · Google Meet integration`;
+  }
+
   bindVideoElement(webcamVideo);
   bindCanvasElement(landmarkCanvas);
   bindVadCanvasElement(waveformCanvas);
@@ -296,6 +457,9 @@ async function boot() {
   // threshold, so the very first evaluate() uses the person's saved values.
   await initSettingsPanel();
 
+  // React to changes made in another context (e.g. a running Meet tab).
+  initSettingsSync();
+
   // The decision engine runs for the whole session — it emits an initial
   // MUTED reading immediately, then re-evaluates on every metrics update.
   startDecisionEngine();
@@ -303,6 +467,10 @@ async function boot() {
   // Expose this tab's engine state to the toolbar popup (via the background
   // service worker) — a remote control, so the popup can stay lightweight.
   initSessionBridge("dashboard");
+
+  // Pause this tab's capture whenever a Meet tab owns the engine, so two
+  // camera/mic captures never run at the same time.
+  initLeaderWatch();
 }
 
 document.addEventListener("DOMContentLoaded", () => {

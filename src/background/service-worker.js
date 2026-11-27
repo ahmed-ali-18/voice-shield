@@ -16,9 +16,93 @@
  * side of the VS_GET_STATE / VS_COMMAND protocol.
  */
 
+import {
+  resolveLeaderClaim,
+  LEADER_STORAGE_KEY,
+} from "../utils/leader-election.js";
+
 const DASHBOARD_PATH = "src/ui/dashboard.html";
 const MEET_URL_PATTERN = "https://meet.google.com/*";
 const TAB_TIMEOUT_MS = 1500;
+const LEADER_PING_TIMEOUT_MS = 800;
+
+// --- single-owner leadership ------------------------------------------------
+
+function leaderStorage() {
+  // chrome.storage.session (Chrome 102+) is worker-only, which is exactly
+  // what we want: content scripts must go through this worker to claim.
+  return chrome.storage.session ?? chrome.storage.local;
+}
+
+async function readLeader() {
+  try {
+    const result = await leaderStorage().get(LEADER_STORAGE_KEY);
+    return result?.[LEADER_STORAGE_KEY] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeLeader(leader) {
+  try {
+    const store = leaderStorage();
+    if (leader) await store.set({ [LEADER_STORAGE_KEY]: leader });
+    else await store.remove(LEADER_STORAGE_KEY);
+  } catch {
+    // Leadership is an optimization for correctness of capture ownership; a
+    // storage failure must not break the call engine itself.
+  }
+}
+
+async function isLeaderAlive(leader, currentTabId) {
+  if (!leader || typeof leader.tabId !== "number") return false;
+  if (leader.tabId === currentTabId) return true;
+
+  try {
+    await chrome.tabs.get(leader.tabId);
+  } catch {
+    return false;
+  }
+
+  const reply = await askTab(
+    leader.tabId,
+    { vsType: "VS_GET_STATE" },
+    LEADER_PING_TIMEOUT_MS
+  );
+  return Boolean(reply?.ok && reply.state?.inCall);
+}
+
+async function handleLeaderClaim(sender) {
+  const tabId = sender.tab?.id;
+  if (typeof tabId !== "number") return { ok: false, error: "No sender tab." };
+
+  const existing = await readLeader();
+  let base = null;
+  if (existing) {
+    if (existing.tabId === tabId) base = existing;
+    else if (await isLeaderAlive(existing, tabId)) base = existing;
+  }
+
+  const { isLeader, leader } = resolveLeaderClaim(base, tabId, Date.now());
+  if (isLeader) {
+    await writeLeader({
+      ...leader,
+      host: "google-meet",
+      url: sender.tab?.url ?? "",
+    });
+  }
+  return { ok: true, isLeader, leader };
+}
+
+async function handleLeaderRelease(sender) {
+  const existing = await readLeader();
+  if (existing && existing.tabId === sender.tab?.id) await writeLeader(null);
+  return { ok: true };
+}
+
+async function handleGetLeader() {
+  return { ok: true, leader: await readLeader() };
+}
 
 async function openOrFocusDashboard() {
   const dashboardUrl = chrome.runtime.getURL(DASHBOARD_PATH);
@@ -36,9 +120,9 @@ async function openOrFocusDashboard() {
 }
 
 /** Send a message to a tab; resolve with the response or null on failure/timeout. */
-function askTab(tabId, message) {
+function askTab(tabId, message, timeoutMs = TAB_TIMEOUT_MS) {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), TAB_TIMEOUT_MS);
+    const timer = setTimeout(() => resolve(null), timeoutMs);
     try {
       chrome.tabs.sendMessage(tabId, message, (response) => {
         clearTimeout(timer);
@@ -82,26 +166,33 @@ async function findSessions() {
   return sessions;
 }
 
-/** The session the popup's control buttons act on: an active Meet call wins, else the dashboard. */
-function pickPrimary(sessions) {
+/**
+ * The session the popup's control buttons act on: the leader's Meet tab first,
+ * then any active Meet call, then the dashboard.
+ */
+function pickPrimary(sessions, leader) {
+  if (leader) {
+    const leaderSession = sessions.find((s) => s.tabId === leader.tabId);
+    if (leaderSession) return leaderSession;
+  }
   return sessions.find((s) => s.kind === "meet") ?? sessions.find((s) => s.kind === "dashboard") ?? null;
 }
 
 async function handleGetState() {
-  const sessions = await findSessions();
-  return { ok: true, sessions };
+  const [sessions, leader] = await Promise.all([findSessions(), readLeader()]);
+  return { ok: true, sessions, leader };
 }
 
 async function handleCommand(message) {
-  const sessions = await findSessions();
-  const primary = pickPrimary(sessions);
+  const [sessions, leader] = await Promise.all([findSessions(), readLeader()]);
+  const primary = pickPrimary(sessions, leader);
   if (!primary) {
     return { ok: false, error: "No VoiceShield session is running. Open the dashboard first." };
   }
   return askTab(primary.tabId, { vsType: "VS_COMMAND", command: message.command });
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.vsType === "VS_OPEN_DASHBOARD") {
     openOrFocusDashboard();
     sendResponse({ ok: true });
@@ -115,7 +206,26 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     handleCommand(message).then(sendResponse);
     return true; // async
   }
+  if (message?.vsType === "VS_LEADER_CLAIM") {
+    handleLeaderClaim(sender).then(sendResponse);
+    return true; // async
+  }
+  if (message?.vsType === "VS_LEADER_RELEASE") {
+    handleLeaderRelease(sender).then(sendResponse);
+    return true; // async
+  }
+  if (message?.vsType === "VS_GET_LEADER") {
+    handleGetLeader().then(sendResponse);
+    return true; // async
+  }
   return false;
+});
+
+// A closed leader tab must release ownership immediately, not after a standby
+// tab's next 5s poll (which would still be fine, but this is cleaner).
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const leader = await readLeader();
+  if (leader?.tabId === tabId) await writeLeader(null);
 });
 
 chrome.runtime.onInstalled.addListener((details) => {
