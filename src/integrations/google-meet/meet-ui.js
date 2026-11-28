@@ -1,30 +1,30 @@
 import { MIC_STATUS } from "../../utils/constants.js";
 
 /**
- * meet-ui.js — the dark in-call overlay for the instrument.
+ * meet-ui.js — the in-call overlay.
  *
- * It shows VoiceShield's desired state (SEALED / OPEN / WARMING), the actual
+ * It shows VoiceShield's desired state (Sealed / Open / Warming), the actual
  * Meet mic state when the adapter can read it, and a Pause escape hatch when
- * the pipeline cannot control the call. The paper dashboard is the instrument;
- * this is the dark readout that sits over a call.
+ * the pipeline cannot control the call. The badge stays dark so it reads over
+ * video, but uses the same plain language and sans-serif type as the app.
  */
 
 const BADGE_ID = "voiceshield-meet-badge";
 
 const COLORS = {
-  bg: "#171612",
-  panel: "#211f19",
-  border: "#4a463b",
-  text: "#ece6d8",
-  muted: "#a79f8f",
-  faint: "#958d7e",
-  signal: "#e06a45",
-  open: "#73c19a",
-  amber: "#d9a441",
-  error: "#e07a5f",
+  bg: "#202124",
+  panel: "#3c4043",
+  panelStroke: "#80868b",
+  border: "rgba(255,255,255,0.16)",
+  text: "#e8eaed",
+  muted: "#bdc1c6",
+  faint: "#9aa0a6",
+  open: "#81c995",
+  amber: "#fdd663",
 };
 
-const MONO = '"IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace';
+const FONT =
+  '"Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
 let suspendHandler = null;
 let stickyError = null;
@@ -39,63 +39,54 @@ function svgElement(name, attributes) {
 
 function buildGateMark() {
   const svg = svgElement("svg", {
-    width: 20,
-    height: 17,
+    width: 22,
+    height: 19,
     viewBox: "0 0 40 34",
     "aria-hidden": "true",
     style: "flex-shrink:0; overflow:visible",
   });
 
-  svg.append(
+  const left = svgElement("g", { "data-gate": "left" });
+  left.style.transition = "transform 0.28s cubic-bezier(.2,.7,.2,1)";
+  left.append(
     svgElement("rect", {
-      x: 2,
-      y: 2,
-      width: 36,
-      height: 30,
-      fill: "none",
-      stroke: COLORS.border,
+      x: 3,
+      y: 4,
+      width: 16,
+      height: 26,
+      rx: 2,
+      fill: COLORS.panel,
+      stroke: COLORS.panelStroke,
       "stroke-width": 1.2,
     })
   );
 
-  const left = svgElement("g", { "data-gate": "left" });
-  left.style.transition = "transform 0.3s cubic-bezier(.2,.7,.2,1)";
-  left.append(
-    svgElement("rect", {
-      x: 4,
-      y: 4,
-      width: 15,
-      height: 26,
-      fill: COLORS.panel,
-      stroke: COLORS.muted,
-      "stroke-width": 1,
-    })
-  );
-
   const right = svgElement("g", { "data-gate": "right" });
-  right.style.transition = "transform 0.3s cubic-bezier(.2,.7,.2,1)";
+  right.style.transition = "transform 0.28s cubic-bezier(.2,.7,.2,1)";
   right.append(
     svgElement("rect", {
       x: 21,
       y: 4,
-      width: 15,
+      width: 16,
       height: 26,
+      rx: 2,
       fill: COLORS.panel,
-      stroke: COLORS.muted,
-      "stroke-width": 1,
+      stroke: COLORS.panelStroke,
+      "stroke-width": 1.2,
     })
   );
 
   const beam = svgElement("rect", {
     "data-gate": "beam",
     x: 18,
-    y: 4,
+    y: 7,
     width: 4,
-    height: 26,
-    fill: COLORS.signal,
+    height: 20,
+    rx: 2,
+    fill: COLORS.open,
     opacity: 0,
   });
-  beam.style.transition = "opacity 0.24s ease";
+  beam.style.transition = "opacity 0.22s ease, fill 0.22s ease";
 
   svg.append(left, right, beam);
   return svg;
@@ -115,16 +106,17 @@ function ensureBadge() {
     zIndex: "2147483647",
     display: "flex",
     alignItems: "center",
-    gap: "9px",
-    maxWidth: "340px",
-    padding: "8px 10px",
+    gap: "10px",
+    maxWidth: "360px",
+    padding: "10px 12px",
     border: `1px solid ${COLORS.border}`,
+    borderRadius: "10px",
     background: COLORS.bg,
     color: COLORS.text,
-    fontFamily: MONO,
-    fontSize: "11px",
-    lineHeight: "1.3",
-    boxShadow: "0 2px 8px rgba(0,0,0,0.32)",
+    fontFamily: FONT,
+    fontSize: "13px",
+    lineHeight: "1.35",
+    boxShadow: "0 8px 24px rgba(0,0,0,0.28)",
     pointerEvents: "none",
   });
 
@@ -136,40 +128,35 @@ function ensureBadge() {
   Object.assign(text.style, {
     display: "flex",
     flexDirection: "column",
-    gap: "1px",
+    gap: "2px",
     minWidth: "0",
   });
 
   const status = document.createElement("span");
   status.setAttribute("data-badge-status", "");
   Object.assign(status.style, {
-    fontFamily: MONO,
-    fontSize: "12px",
-    letterSpacing: "0.08em",
-    textTransform: "uppercase",
+    fontFamily: FONT,
+    fontSize: "14px",
+    fontWeight: "600",
     color: COLORS.text,
   });
 
   const detail = document.createElement("span");
   detail.setAttribute("data-badge-detail", "");
   Object.assign(detail.style, {
-    fontFamily: MONO,
-    fontSize: "11px",
-    letterSpacing: "0.04em",
-    textTransform: "uppercase",
+    fontFamily: FONT,
+    fontSize: "12.5px",
     color: COLORS.muted,
-    maxWidth: "215px",
+    maxWidth: "240px",
     whiteSpace: "normal",
   });
 
   const call = document.createElement("span");
   call.setAttribute("data-badge-call", "");
   Object.assign(call.style, {
-    fontFamily: MONO,
-    fontSize: "11px",
-    letterSpacing: "0.04em",
-    textTransform: "uppercase",
-    color: COLORS.muted,
+    fontFamily: FONT,
+    fontSize: "12px",
+    color: COLORS.faint,
     display: "none",
   });
 
@@ -183,15 +170,15 @@ function ensureBadge() {
   Object.assign(pause.style, {
     pointerEvents: "auto",
     cursor: "pointer",
-    border: `1px solid ${COLORS.border}`,
-    background: "transparent",
-    color: COLORS.text,
-    fontFamily: MONO,
-    fontSize: "11px",
-    letterSpacing: "0.06em",
-    textTransform: "uppercase",
-    padding: "4px 8px",
-    minHeight: "26px",
+    border: "0",
+    borderRadius: "6px",
+    background: "#ffffff",
+    color: "#202124",
+    fontFamily: FONT,
+    fontSize: "12px",
+    fontWeight: "600",
+    padding: "6px 12px",
+    minHeight: "30px",
   });
   pause.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -220,9 +207,10 @@ function setGateMark(mode) {
 
   if (left && right && beam) {
     const open = mode === "open";
-    left.style.transform = open ? "translateX(-5px)" : "";
-    right.style.transform = open ? "translateX(5px)" : "";
-    beam.style.opacity = open ? "1" : mode === "warming" ? "0.3" : "0";
+    left.style.transform = open ? "translateX(-6px)" : "";
+    right.style.transform = open ? "translateX(6px)" : "";
+    beam.style.opacity = open ? "1" : mode === "warming" ? "0.4" : "0";
+    beam.style.fill = mode === "warming" ? COLORS.amber : COLORS.open;
   }
 }
 
@@ -262,14 +250,14 @@ export function updateBadge({ micStatus, error, statusText, actualMuted, warming
   if (!badge) return;
 
   if (stickyError) {
-    setText("[data-badge-status]", "ERROR");
+    setText("[data-badge-status]", "Error");
     setText("[data-badge-detail]", stickyError);
     setText("[data-badge-call]", "");
     const status = badge.querySelector("[data-badge-status]");
     const detail = badge.querySelector("[data-badge-detail]");
     const call = badge.querySelector("[data-badge-call]");
     if (status) status.style.color = COLORS.amber;
-    if (detail) detail.style.color = COLORS.amber;
+    if (detail) detail.style.color = COLORS.muted;
     if (call) call.style.display = "none";
     setPauseVisible(true);
     setGateMark("closed");
@@ -277,7 +265,7 @@ export function updateBadge({ micStatus, error, statusText, actualMuted, warming
   }
 
   if (statusText) {
-    setText("[data-badge-status]", "STANDBY");
+    setText("[data-badge-status]", "Standby");
     setText("[data-badge-detail]", statusText);
     setText("[data-badge-call]", "");
     const status = badge.querySelector("[data-badge-status]");
@@ -294,10 +282,10 @@ export function updateBadge({ micStatus, error, statusText, actualMuted, warming
   const isActive = micStatus === MIC_STATUS.ACTIVE;
   const isWarming = warming === true && !isActive;
 
-  setText("[data-badge-status]", isActive ? "OPEN" : isWarming ? "WARMING" : "SEALED");
+  setText("[data-badge-status]", isActive ? "Open" : isWarming ? "Warming" : "Sealed");
   setText(
     "[data-badge-detail]",
-    isActive ? "MIC LIVE" : isWarming ? "BUILDING HISTORY" : "MIC MUTED"
+    isActive ? "Mic live" : isWarming ? "Building history" : "Mic muted"
   );
 
   const status = badge.querySelector("[data-badge-status]");
@@ -310,8 +298,8 @@ export function updateBadge({ micStatus, error, statusText, actualMuted, warming
     if (typeof actualMuted === "boolean") {
       const desiredMuted = micStatus === MIC_STATUS.MUTED;
       const diverged = actualMuted !== desiredMuted;
-      call.textContent = actualMuted ? "CALL MIC OFF" : "CALL MIC ON";
-      if (diverged) call.textContent += " / OVERRIDE";
+      call.textContent = actualMuted ? "Call mic off" : "Call mic on";
+      if (diverged) call.textContent += " · override";
       call.style.display = "block";
       call.style.color = diverged ? COLORS.amber : COLORS.faint;
     } else {

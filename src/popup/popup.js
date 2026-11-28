@@ -179,23 +179,23 @@ function render(sessions, leader = null) {
     setPill("idle", "Idle");
   }
 
-  let gateState = "SEALED";
-  if (!primarySession) gateState = "SEALED";
-  else if (isStandby) gateState = "STANDBY";
-  else if (isSuspended) gateState = "SUSPENDED";
-  else if (isBlocked) gateState = "PAUSED";
-  else if (primarySession.micStatus === "ACTIVE") gateState = "OPEN";
+  let gateState = "Sealed";
+  if (!primarySession) gateState = "Sealed";
+  else if (isStandby) gateState = "Standby";
+  else if (isSuspended) gateState = "Suspended";
+  else if (isBlocked) gateState = "Paused";
+  else if (primarySession.micStatus === "ACTIVE") gateState = "Open";
   else if (
     primarySession.syncWarmup &&
     primarySession.cameraActive &&
     primarySession.micActive &&
     primarySession.visionReady
   ) {
-    gateState = "WARMING";
+    gateState = "Warming";
   }
 
   els.gate.dataset.status =
-    gateState === "OPEN" ? "active" : gateState === "WARMING" ? "warming" : "muted";
+    gateState === "Open" ? "active" : gateState === "Warming" ? "warming" : "muted";
   els.gateStatus.textContent = gateState;
   els.gateReason.textContent = reasonFor(primarySession, flags);
   setCallMic(primarySession, flags);
@@ -287,9 +287,11 @@ function render(sessions, leader = null) {
 
   if (!primarySession) {
     const stale = sessions.some((s) => s.stale);
-    els.statusLine.textContent = stale
+    const message = stale
       ? "Dashboard runs the old build. Reload that tab, then reopen this popup."
       : "Open the dashboard or join a Meet call.";
+    els.statusLine.textContent =
+      message === els.gateReason.textContent ? "" : message;
     els.cameraBtn.title = "";
     els.micBtn.title = "";
     return;
@@ -382,3 +384,4 @@ async function boot() {
 }
 
 boot();
+

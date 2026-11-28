@@ -245,7 +245,7 @@ function ensureLeaderBanner() {
   leaderBanner.id = "leader-pause-banner";
   leaderBanner.setAttribute("role", "status");
   leaderBanner.textContent =
-    "PAUSED / VoiceShield is active in a Meet call. Dashboard capture is stopped to avoid a second camera/mic.";
+    "Paused. VoiceShield is active in a Meet call, so dashboard capture is stopped to avoid a second camera or microphone.";
   Object.assign(leaderBanner.style, {
     position: "fixed",
     top: "16px",
@@ -253,15 +253,15 @@ function ensureLeaderBanner() {
     transform: "translateX(-50%)",
     zIndex: "9999",
     display: "none",
-    maxWidth: "min(720px, 92vw)",
-    padding: "10px 14px",
-    border: "1px solid #1c1b17",
-    background: "#f3efe5",
-    color: "#1c1b17",
-    borderRadius: "0",
-    font: "11px 'IBM Plex Mono', ui-monospace, Consolas, monospace",
-    letterSpacing: "0.03em",
-    lineHeight: "1.55",
+    maxWidth: "min(560px, 92vw)",
+    padding: "11px 14px",
+    border: "1px solid #e4e7ec",
+    borderRadius: "10px",
+    background: "#ffffff",
+    color: "#344054",
+    boxShadow: "0 8px 24px rgba(16,24,40,0.12)",
+    font: '12.5px "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+    lineHeight: "1.45",
   });
   document.body.appendChild(leaderBanner);
   return leaderBanner;
@@ -290,7 +290,7 @@ function pauseForLeader() {
   cameraToggleBtn.disabled = true;
   micToggleBtn.disabled = true;
   if (startAllBtn) startAllBtn.disabled = true;
-  setPipelineState("idle", "Paused. Meet call owns the engine");
+  setPipelineState("idle", "Paused for Meet call");
   renderReason();
 }
 
@@ -414,34 +414,35 @@ function renderDecision({
   };
 
   logicVisual.dataset.value = String(Boolean(visualSpeaking));
-  logicVisual.querySelector(".logic-term__value").textContent = visualSpeaking ? "MET" : "WAITING";
+  logicVisual.querySelector(".logic-term__value").textContent = visualSpeaking ? "Met" : "Waiting";
 
   logicAudio.dataset.value = String(Boolean(voiceActive));
-  logicAudio.querySelector(".logic-term__value").textContent = voiceActive ? "MET" : "WAITING";
+  logicAudio.querySelector(".logic-term__value").textContent = voiceActive ? "Met" : "Waiting";
+
+  const isActive = micStatus === MIC_STATUS.ACTIVE;
+  const canWarm = isCameraActive() && isMicActive() && isVisionRunning();
 
   const syncPct = Math.round((syncScore ?? 0) * 100);
-  if (syncWarmup) {
+  if (syncWarmup && canWarm) {
     logicSync.dataset.value = "warmup";
-    logicSync.querySelector(".logic-term__value").textContent = "WARMING";
+    logicSync.querySelector(".logic-term__value").textContent = "Warming";
   } else {
     const syncPasses = (syncScore ?? 0) >= getThresholds().SYNC_THRESHOLD;
     logicSync.dataset.value = String(syncPasses);
     logicSync.querySelector(".logic-term__value").textContent = `${syncPct}%`;
   }
 
-  const isActive = micStatus === MIC_STATUS.ACTIVE;
-  const canWarm = isCameraActive() && isMicActive() && isVisionRunning();
-  const gateState = isActive ? "OPEN" : canWarm && syncWarmup ? "WARMING" : "SEALED";
+  const gateState = isActive ? "Open" : canWarm && syncWarmup ? "Warming" : "Sealed";
 
   logicResult.dataset.value = String(isActive);
   logicResult.querySelector(".logic-term__value").textContent = gateState;
 
-  gate.dataset.status = isActive ? "active" : gateState === "WARMING" ? "warming" : "muted";
+  gate.dataset.status = isActive ? "active" : gateState === "Warming" ? "warming" : "muted";
   gateStatus.textContent = gateState;
   gateSubstatus.textContent =
-    gateState === "OPEN"
+    gateState === "Open"
       ? "Mic live / transmit open"
-      : gateState === "WARMING"
+      : gateState === "Warming"
         ? "Mic muted / building history"
         : "Mic muted / transmit closed";
 
@@ -731,4 +732,6 @@ async function boot() {
 document.addEventListener("DOMContentLoaded", () => {
   boot();
 });
+
+
 

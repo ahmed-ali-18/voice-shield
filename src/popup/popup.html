@@ -9,95 +9,84 @@
 
   <div class="pop">
     <header class="pop__header">
-      <span class="pop__brand">
-        <svg class="pop__mark" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="2" y="2" width="20" height="20" />
-          <rect x="4.5" y="4.5" width="6" height="15" />
-          <rect x="13.5" y="4.5" width="6" height="15" />
-          <line x1="12" y1="3" x2="12" y2="21" />
-        </svg>
+      <div class="pop__brand">
+        <span class="pop__mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="15" height="15">
+            <rect x="3" y="4" width="7" height="16" rx="2" fill="currentColor" />
+            <rect x="14" y="4" width="7" height="16" rx="2" fill="currentColor" />
+          </svg>
+        </span>
         <span class="pop__brand-text">
           <span class="pop__name">VoiceShield</span>
           <span class="pop__descriptor">The Camera &amp; Mic Controller</span>
         </span>
-      </span>
-      <span class="pop__status" id="pipeline-pill" data-state="idle">
-        <span class="pop__status-mark" aria-hidden="true"></span>
+      </div>
+
+      <span class="pop__pill" id="pipeline-pill" data-state="idle">
+        <span class="pop__pill-dot" aria-hidden="true"></span>
         <span id="pipeline-label">No session</span>
       </span>
     </header>
 
     <main class="pop__main">
-      <section class="pop-gate" id="gate" data-status="muted" aria-label="Microphone gate">
-        <div class="pop-gate__row">
-          <svg class="pop-gate__drawing" viewBox="0 0 64 48" aria-hidden="true">
-            <rect class="pop-gate__frame" x="4" y="4" width="56" height="40" />
-            <g class="pop-gate__leaf pop-gate__leaf--left">
-              <rect x="7" y="7" width="23" height="34" />
-            </g>
-            <g class="pop-gate__leaf pop-gate__leaf--right">
-              <rect x="34" y="7" width="23" height="34" />
-            </g>
-            <rect class="pop-gate__beam" x="30" y="7" width="4" height="34" />
-            <line class="pop-gate__axis" x1="32" y1="3" x2="32" y2="45" />
-          </svg>
-
-          <div class="pop-gate__text">
-            <div class="pop-gate__status" id="gate-status" role="status" aria-live="polite">SEALED</div>
-            <div class="pop-gate__reason" id="gate-reason">Open the dashboard or join a Meet call.</div>
-          </div>
+      <section class="status-card" id="gate" data-status="muted" aria-label="Microphone gate">
+        <div class="status-card__head">
+          <span class="status-card__label">Microphone</span>
+          <span class="status-card__state" id="gate-status" role="status" aria-live="polite">Sealed</span>
         </div>
 
-        <div class="pop-call">
-          <span class="pop-call__label">Call mic</span>
-          <span class="pop-call__value" id="call-mic-state">—</span>
-          <span class="pop-call__tag" id="call-mic-tag"></span>
+        <p class="status-card__reason" id="gate-reason">Open the dashboard or join a Meet call.</p>
+
+        <div class="call-row">
+          <span class="call-row__label">Call mic</span>
+          <span class="call-row__value" id="call-mic-state">—</span>
+          <span class="call-row__tag" id="call-mic-tag"></span>
         </div>
       </section>
 
-      <section class="pop-readout" aria-label="Readings">
+      <section class="readout" aria-label="Readings">
         <div class="p-metric" id="metric-face" data-on="false">
-          <span class="pop-metric__label">Face</span>
+          <span class="p-metric__label">Face</span>
           <span class="p-metric__value">—</span>
         </div>
         <div class="p-metric" id="metric-voice" data-on="false">
-          <span class="pop-metric__label">Voice</span>
+          <span class="p-metric__label">Voice</span>
           <span class="p-metric__value">—</span>
         </div>
         <div class="p-metric" id="metric-sync" data-on="false">
-          <span class="pop-metric__label">A/V sync</span>
+          <span class="p-metric__label">A/V sync</span>
           <span class="p-metric__value">—</span>
         </div>
       </section>
 
-      <section class="pop-evidence" aria-label="Decision evidence">
-        <span>Evidence</span>
-        <span class="pop-evidence__ruler" aria-hidden="true"><span id="confidence-fill"></span></span>
-        <span id="confidence-value">0%</span>
+      <section class="evidence" aria-label="Decision evidence">
+        <span class="evidence__label">Evidence</span>
+        <span class="evidence__track" aria-hidden="true"><span id="confidence-fill"></span></span>
+        <span class="evidence__value" id="confidence-value">0%</span>
       </section>
 
-      <section class="pop-actions">
-        <button id="dashboard-btn" class="pop-btn pop-btn--primary" type="button">Open dashboard</button>
-        <div class="pop-actions__row">
-          <button id="camera-btn" class="pop-btn pop-btn--ghost" type="button" disabled>Analysis camera</button>
-          <button id="mic-btn" class="pop-btn pop-btn--ghost" type="button" disabled>Analysis mic</button>
+      <section class="actions">
+        <button id="dashboard-btn" class="p-btn p-btn--primary" type="button">Open dashboard</button>
+        <div class="actions__row">
+          <button id="camera-btn" class="p-btn p-btn--secondary" type="button" disabled>Analysis camera</button>
+          <button id="mic-btn" class="p-btn p-btn--secondary" type="button" disabled>Analysis mic</button>
         </div>
       </section>
 
-      <section class="pop-sessions" aria-label="Sessions">
+      <section class="sessions" aria-label="Sessions">
         <div class="p-session" id="session-dashboard" data-active="false">
-          <span class="p-session__mark" aria-hidden="true"></span>
+          <span class="p-session__dot" aria-hidden="true"></span>
           <span class="p-session__name">Dashboard</span>
           <span class="p-session__state" id="session-dashboard-state">not running</span>
         </div>
         <div class="p-session" id="session-meet" data-active="false">
-          <span class="p-session__mark" aria-hidden="true"></span>
+          <span class="p-session__dot" aria-hidden="true"></span>
           <span class="p-session__name">Google Meet</span>
           <span class="p-session__state" id="session-meet-state">not in call</span>
         </div>
       </section>
 
-      <p class="p-status" id="status-line"></p>
+      <p class="status-line" id="status-line"></p>
     </main>
 
     <footer class="pop__footer">
@@ -109,3 +98,4 @@
   <script type="module" src="popup.js"></script>
 </body>
 </html>
+

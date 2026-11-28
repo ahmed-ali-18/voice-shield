@@ -17,7 +17,7 @@ Right now, VoiceShield:
 - **Detects** voice activity (adaptive energy-based VAD)
 - **Correlates** the two in time (A/V sync) to reject unrelated background voices
 - **Applies** real-time DSP noise suppression + a noise gate
-- **Shows** the live ACTIVE/MUTED decision on its own dashboard
+- **Shows** the live gate state (`Open` / `Sealed`) on its own dashboard
 - **Runs automatically inside Google Meet** — joins the detection pipeline the moment you enter a call, and syncs the decision to Meet's real mute/unmute button
 
 It does **not** yet:
@@ -41,9 +41,9 @@ This was a deliberate, staged scope: the original brief asked for a *simulated* 
 
 **Three surfaces:**
 
-1. **The toolbar popup** — click the VoiceShield toolbar icon. A compact remote-control popup shows the live ACTIVE/MUTED gate, face/voice/sync metrics, and Start/Stop Camera + Microphone buttons for whichever session is running. During a Meet call these are labeled "Analysis Camera"/"Analysis Mic" so it's clear they control VoiceShield's own capture, never the call's audio. The popup never hosts the engine itself — closing it can't kill your streams.
+1. **The toolbar popup** - click the VoiceShield toolbar icon. A compact remote-control popup shows the live gate state, face/voice/sync metrics, and Start/Stop Camera + Microphone buttons for whichever session is running. During a Meet call these are labeled "Analysis Camera"/"Analysis Mic" so it's clear they control VoiceShield's own capture, never the call's audio. The popup never hosts the engine itself — closing it can't kill your streams.
 2. **The dashboard tab** — click "Open Dashboard" in the popup (or it opens automatically on install). Good for calibrating Detection Sensitivity settings before a call, or testing detection quality in isolation.
-3. **Inside an actual Google Meet call** — join any `meet.google.com` call. VoiceShield injects automatically: a small floating badge appears bottom-left showing ACTIVE/MUTED, and Meet's own mic icon toggles to match VoiceShield's decision in real time. No dashboard tab needs to be open for this — it runs independently inside the Meet tab itself.
+3. **Inside an actual Google Meet call** - join any `meet.google.com` call. VoiceShield injects automatically: a small floating badge appears bottom-left showing the desired gate state and Meet's actual mic state, and Meet's own mic icon toggles to match VoiceShield's decision in real time. No dashboard tab needs to be open for this — it runs independently inside the Meet tab itself.
 
 Settings you tune in the dashboard apply live to a running Meet engine (both contexts share the persisted `chrome.storage.local` values and listen for changes).
 
