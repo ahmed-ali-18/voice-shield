@@ -2,6 +2,7 @@
 # Store package. `git archive` honours these, and .worktrees/ is untracked.
 /tests export-ignore
 /docs export-ignore
+/DESIGN.md export-ignore
 /package.json export-ignore
 /README.md export-ignore
 /.gitignore export-ignore

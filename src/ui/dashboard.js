@@ -13,6 +13,7 @@ import {
   bindCanvasElement,
   startVision,
   stopVision,
+  isVisionRunning,
 } from "../vision/vision-controller.js";
 import {
   toggleMicrophone,
@@ -90,11 +91,33 @@ const logicResult = document.getElementById("logic-result");
 const confidenceFill = document.getElementById("confidence-fill");
 const confidenceValue = document.getElementById("confidence-value");
 
+const gateReason = document.getElementById("gate-reason");
+const gateSubstatus = document.getElementById("gate-substatus");
+const readinessCamera = document.getElementById("readiness-camera");
+const readinessMic = document.getElementById("readiness-mic");
+const readinessModel = document.getElementById("readiness-model");
+const startAllBtn = document.getElementById("start-all-btn");
+const copyDiagnosticsBtn = document.getElementById("copy-diagnostics-btn");
+const copyStatus = document.getElementById("copy-status");
+
+let latestFaceMetrics = null;
+let latestAudioMetrics = null;
+let latestDecision = null;
+let captureBusy = false;
+
 function appendLogEntry(message, kind = "system") {
   const entry = document.createElement("li");
   entry.className = `log-entry log-entry--${kind}`;
-  const timestamp = new Date().toLocaleTimeString([], { hour12: false });
-  entry.textContent = `${timestamp}  ${message}`;
+
+  const time = document.createElement("span");
+  time.className = "log-entry__time";
+  time.textContent = new Date().toLocaleTimeString([], { hour12: false });
+
+  const text = document.createElement("span");
+  text.className = "log-entry__msg";
+  text.textContent = message;
+
+  entry.append(time, text);
   eventLog.prepend(entry);
 
   // Keep the log from growing unbounded during long sessions.
@@ -106,6 +129,82 @@ function appendLogEntry(message, kind = "system") {
 function setPipelineState(state, label) {
   pipelinePill.dataset.state = state;
   pipelinePillLabel.textContent = label;
+}
+
+function setReadiness(element, state, text) {
+  if (!element) return;
+  element.dataset.state = state;
+  const stateElement = element.querySelector(".readiness__state");
+  if (stateElement) stateElement.textContent = text;
+}
+
+function updateStartAll() {
+  if (!startAllBtn || captureBusy) return;
+  startAllBtn.textContent =
+    isCameraActive() && isMicActive() ? "Stop capture" : "Begin capture";
+  startAllBtn.disabled = pausedByLeader;
+}
+
+function renderReason() {
+  if (!gateReason) return;
+
+  const face = latestFaceMetrics;
+  const audio = latestAudioMetrics;
+  const decision = latestDecision;
+
+  const modelState = readinessModel?.dataset.state;
+  let text;
+  if (pausedByLeader) {
+    text = "Paused. VoiceShield is active in a Meet call.";
+  } else if (!isCameraActive()) {
+    text = "Start the camera to test the gate.";
+  } else if (!isMicActive()) {
+    text = "Start the microphone to test the gate.";
+  } else if (modelState === "error") {
+    text = "The face model failed to load. Toggle the camera to retry.";
+  } else if (modelState === "loading" || !isVisionRunning()) {
+    text = "The face model is loading. Keep the camera on.";
+  } else if (!face?.faceDetected) {
+    text = "No face in frame. Sit inside the camera view.";
+  } else if (!face.facingCamera) {
+    text = "Turn to face the camera.";
+  } else if (decision?.syncWarmup) {
+    text = "Warming up. Building one second of audio/visual history.";
+  } else if (decision?.micStatus === MIC_STATUS.ACTIVE) {
+    text = "All three conditions agree. Your mic is open.";
+  } else if (face.naturalSpeechPattern && !audio?.voiceActive) {
+    text = "Lips are moving, but the microphone hears no voice.";
+  } else if (!face.naturalSpeechPattern && audio?.voiceActive) {
+    text = "Voice detected, but your lips are still.";
+  } else if (face.naturalSpeechPattern && audio?.voiceActive) {
+    text = "Lips and voice are present, but not yet correlated.";
+  } else {
+    text = "Waiting for you to speak.";
+  }
+
+  if (gateReason.textContent !== text) gateReason.textContent = text;
+}
+
+function throttle(fn, intervalMs) {
+  let lastRun = 0;
+  let timer = null;
+  let pending = null;
+
+  return (value) => {
+    pending = value;
+    const now = performance.now();
+    if (now - lastRun >= intervalMs) {
+      lastRun = now;
+      fn(pending);
+      return;
+    }
+    if (timer !== null) return;
+    timer = setTimeout(() => {
+      timer = null;
+      lastRun = performance.now();
+      fn(pending);
+    }, intervalMs - (now - lastRun));
+  };
 }
 
 function sendRuntimeMessage(message, timeoutMs = 1200) {
@@ -146,7 +245,7 @@ function ensureLeaderBanner() {
   leaderBanner.id = "leader-pause-banner";
   leaderBanner.setAttribute("role", "status");
   leaderBanner.textContent =
-    "VoiceShield is active in a Meet call — dashboard capture is paused to avoid double camera/mic use.";
+    "PAUSED / VoiceShield is active in a Meet call. Dashboard capture is stopped to avoid a second camera/mic.";
   Object.assign(leaderBanner.style, {
     position: "fixed",
     top: "16px",
@@ -154,12 +253,15 @@ function ensureLeaderBanner() {
     transform: "translateX(-50%)",
     zIndex: "9999",
     display: "none",
-    padding: "10px 16px",
-    borderRadius: "10px",
-    background: "rgba(10, 13, 18, 0.94)",
-    border: "1px solid rgba(255,255,255,0.14)",
-    color: "#e7ecf2",
-    font: "12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+    maxWidth: "min(720px, 92vw)",
+    padding: "10px 14px",
+    border: "1px solid #1c1b17",
+    background: "#f3efe5",
+    color: "#1c1b17",
+    borderRadius: "0",
+    font: "9.5px 'IBM Plex Mono', ui-monospace, Consolas, monospace",
+    letterSpacing: "0.03em",
+    lineHeight: "1.55",
   });
   document.body.appendChild(leaderBanner);
   return leaderBanner;
@@ -177,7 +279,7 @@ function pauseForLeader() {
   pausedHadMic = isMicActive();
 
   setLeaderBannerVisible(true);
-  appendLogEntry("Another tab owns the camera/mic — dashboard capture paused.", "system");
+  appendLogEntry("Another tab owns the camera/mic. Dashboard capture paused.", "system");
 
   stopVision();
   stopMicrophone();
@@ -187,7 +289,9 @@ function pauseForLeader() {
   // starting capture here would defeat the single-owner rule.
   cameraToggleBtn.disabled = true;
   micToggleBtn.disabled = true;
-  setPipelineState("idle", "PAUSED — VOICESHIELD ACTIVE IN A MEET CALL");
+  if (startAllBtn) startAllBtn.disabled = true;
+  setPipelineState("idle", "Paused. Meet call owns the engine");
+  renderReason();
 }
 
 async function resumeAfterLeader() {
@@ -203,8 +307,10 @@ async function resumeAfterLeader() {
   pausedHadCamera = false;
   pausedHadMic = false;
 
-  appendLogEntry("Meet call ended — resuming dashboard capture.", "system");
-  setPipelineState("idle", "MODULE 6 — CAMERA + MIC READY TO START");
+  appendLogEntry("Meet call ended. Resuming dashboard capture.", "system");
+  setPipelineState("idle", "Ready to calibrate");
+  updateStartAll();
+  renderReason();
 
   if (hadMic) {
     try {
@@ -238,7 +344,9 @@ function initLeaderWatch() {
 }
 
 function renderFaceMetrics(detail) {
-  metricFaceDetected.textContent = detail.faceDetected ? "YES" : "NO";
+  latestFaceMetrics = detail;
+
+  metricFaceDetected.textContent = detail.faceDetected ? "Detected" : "No";
   metricFaceDetected.classList.toggle("metric-value--muted", !detail.faceDetected);
 
   metricMouthOpen.textContent = detail.faceDetected ? detail.mouthOpenScore.toFixed(2) : "—";
@@ -252,8 +360,8 @@ function renderFaceMetrics(detail) {
   const speechPatternScore = detail.speechPatternScore ?? 0;
   metricSpeechPattern.textContent = detail.faceDetected
     ? detail.naturalSpeechPattern
-      ? "YES"
-      : "no"
+      ? "Detected"
+      : "No"
     : "—";
   metricSpeechPattern.classList.toggle("metric-value--muted", !detail.faceDetected || !detail.naturalSpeechPattern);
   meterSpeechPattern.style.width = `${Math.round(speechPatternScore * 100)}%`;
@@ -266,20 +374,27 @@ function renderFaceMetrics(detail) {
     metricHeadOrientation.textContent = "—";
     metricHeadOrientation.classList.add("metric-value--muted");
   }
+
+  renderReason();
 }
 
 function renderAudioMetrics({ audioLevel, vadScore, voiceActive }) {
+  latestAudioMetrics = { audioLevel, vadScore, voiceActive };
+
   metricVadScore.textContent = vadScore.toFixed(2);
   metricVadScore.classList.remove("metric-value--muted");
   meterVadScore.style.width = `${Math.round(vadScore * 100)}%`;
 
   metricAudioLevel.textContent = audioLevel.toFixed(3);
   metricAudioLevel.classList.toggle("metric-value--muted", !voiceActive);
+
+  renderReason();
 }
 
 /**
- * Renders a decision-engine update. Wired now so Module 5 (decision engine)
- * can call `eventBus.emit(EVENTS.DECISION_UPDATED, {...})` with zero UI changes.
+ * Renders a decision-engine update into the ledger, gate stamp and reason line.
+ * The gate speaks in the instrument's language (OPEN / SEALED / WARMING) while
+ * the condition row keeps the raw MIC STATUS for diagnostics.
  */
 function renderDecision({
   visualSpeaking,
@@ -289,16 +404,23 @@ function renderDecision({
   confidence,
   syncWarmup,
 }) {
-  logicVisual.dataset.value = String(visualSpeaking);
-  logicVisual.querySelector(".logic-term__value").textContent = visualSpeaking ? "TRUE" : "FALSE";
+  latestDecision = {
+    visualSpeaking,
+    voiceActive,
+    syncScore,
+    micStatus,
+    confidence,
+    syncWarmup,
+  };
 
-  logicAudio.dataset.value = String(voiceActive);
-  logicAudio.querySelector(".logic-term__value").textContent = voiceActive ? "TRUE" : "FALSE";
+  logicVisual.dataset.value = String(Boolean(visualSpeaking));
+  logicVisual.querySelector(".logic-term__value").textContent = visualSpeaking ? "MET" : "WAITING";
+
+  logicAudio.dataset.value = String(Boolean(voiceActive));
+  logicAudio.querySelector(".logic-term__value").textContent = voiceActive ? "MET" : "WAITING";
 
   const syncPct = Math.round((syncScore ?? 0) * 100);
   if (syncWarmup) {
-    // During warmup the gate deliberately passes sync unconditionally; showing
-    // FAIL here would contradict an ACTIVE gate.
     logicSync.dataset.value = "warmup";
     logicSync.querySelector(".logic-term__value").textContent = "WARMING";
   } else {
@@ -308,23 +430,37 @@ function renderDecision({
   }
 
   const isActive = micStatus === MIC_STATUS.ACTIVE;
-  logicResult.dataset.value = String(isActive);
-  logicResult.querySelector(".logic-term__value").textContent = micStatus;
+  const canWarm = isCameraActive() && isMicActive() && isVisionRunning();
+  const gateState = isActive ? "OPEN" : canWarm && syncWarmup ? "WARMING" : "SEALED";
 
-  gate.dataset.status = isActive ? "active" : "muted";
-  gateStatus.textContent = micStatus;
+  logicResult.dataset.value = String(isActive);
+  logicResult.querySelector(".logic-term__value").textContent = gateState;
+
+  gate.dataset.status = isActive ? "active" : gateState === "WARMING" ? "warming" : "muted";
+  gateStatus.textContent = gateState;
+  gateSubstatus.textContent =
+    gateState === "OPEN"
+      ? "Mic live / transmit open"
+      : gateState === "WARMING"
+        ? "Mic muted / building history"
+        : "Mic muted / transmit closed";
 
   const pct = Math.round((confidence ?? 0) * 100);
   confidenceFill.style.width = `${pct}%`;
   confidenceValue.textContent = `${pct}%`;
 
   // The physical noise gate in audio/audio-controller.js follows this same
-  // micStatus reading (via EVENTS.DECISION_UPDATED) — this just mirrors it.
+  // micStatus reading (via EVENTS.DECISION_UPDATED). this just mirrors it.
   metricNoiseGate.textContent = isActive ? "OPEN" : "CLOSED";
   metricNoiseGate.classList.toggle("metric-value--muted", !isActive);
+
+  renderReason();
 }
 
-// --- Event bus subscriptions (future modules plug in here) ---
+// --- Event bus subscriptions ---
+const renderFaceThrottled = throttle(renderFaceMetrics, 90);
+const renderAudioThrottled = throttle(renderAudioMetrics, 90);
+
 eventBus.on(EVENTS.DECISION_UPDATED, renderDecision);
 
 eventBus.on(EVENTS.CAMERA_READY, async (detail) => {
@@ -334,11 +470,14 @@ eventBus.on(EVENTS.CAMERA_READY, async (detail) => {
     return;
   }
   videoStage.classList.add("has-stream");
-  cameraToggleBtn.textContent = "Stop Camera";
+  cameraToggleBtn.textContent = "Stop camera";
   cameraToggleBtn.classList.add("btn--active");
   cameraToggleBtn.disabled = false;
-  cameraMeta.textContent = `${detail.deviceLabel} · ${detail.width}×${detail.height} @ ${Math.round(detail.frameRate)}fps`;
-  appendLogEntry(`Camera started (${detail.width}×${detail.height} @ ${Math.round(detail.frameRate)}fps).`, "vision");
+  cameraMeta.textContent = `${detail.deviceLabel} / ${detail.width}×${detail.height} @ ${Math.round(detail.frameRate)} fps`;
+  setReadiness(readinessCamera, "on", "On");
+  updateStartAll();
+  appendLogEntry(`Camera started (${detail.width}×${detail.height} @ ${Math.round(detail.frameRate)} fps).`, "vision");
+  renderReason();
 
   try {
     await startVision();
@@ -350,38 +489,55 @@ eventBus.on(EVENTS.CAMERA_READY, async (detail) => {
 eventBus.on(EVENTS.CAMERA_STOPPED, () => {
   stopVision();
   videoStage.classList.remove("has-stream");
-  cameraToggleBtn.textContent = "Start Camera";
+  cameraToggleBtn.textContent = "Start camera";
   cameraToggleBtn.classList.remove("btn--active");
   cameraToggleBtn.disabled = false;
   cameraMeta.textContent = "";
-  setPipelineState("idle", "MODULE 6 — CAMERA STOPPED");
+  setReadiness(readinessCamera, "off", "Off");
+  setReadiness(readinessModel, "off", "Idle");
+  updateStartAll();
+  setPipelineState("idle", "Camera off");
   appendLogEntry("Camera stopped.", "vision");
-  renderFaceMetrics({ faceDetected: false, mouthOpenScore: 0, lipMovementScore: 0, naturalSpeechPattern: false, speechPatternScore: 0, headYaw: 0, headPitch: 0 });
+  renderFaceMetrics({ faceDetected: false, mouthOpenScore: 0, lipMovementScore: 0, naturalSpeechPattern: false, speechPatternScore: 0, headYaw: 0, headPitch: 0, facingCamera: false });
+  renderReason();
 });
 
 eventBus.on(EVENTS.CAMERA_ERROR, (detail) => {
+  stopVision();
   cameraToggleBtn.disabled = false;
-  cameraToggleBtn.textContent = "Start Camera";
-  setPipelineState("error", "MODULE 6 — CAMERA ERROR");
+  cameraToggleBtn.textContent = "Start camera";
+  setReadiness(readinessCamera, "error", "Error");
+  setReadiness(readinessModel, "off", "Idle");
+  updateStartAll();
+  setPipelineState("error", "Camera error");
   appendLogEntry(`Camera error: ${detail?.message ?? "unknown"}`, "error");
+  renderReason();
 });
 
 eventBus.on(EVENTS.VISION_MODEL_LOADING, () => {
-  setPipelineState("idle", "MODULE 6 — LOADING VISION MODEL");
-  appendLogEntry("Loading MediaPipe Face Landmarker model (first run may take a few seconds)…", "vision");
+  setReadiness(readinessModel, "loading", "Loading");
+  setPipelineState("idle", "Loading face model");
+  appendLogEntry("Loading the face model (first run may take a few seconds)…", "vision");
 });
 
 eventBus.on(EVENTS.VISION_MODEL_READY, () => {
-  setPipelineState("active", "MODULE 6 — VISION LIVE");
-  appendLogEntry("Face Landmarker ready. Tracking mouth, lips, and head pose.", "vision");
+  setReadiness(readinessModel, "on", "Ready");
+  setPipelineState("active", "Vision ready");
+  appendLogEntry("Face model ready. Tracking mouth, lips and head pose.", "vision");
+  renderReason();
 });
 
 eventBus.on(EVENTS.VISION_ERROR, (detail) => {
-  setPipelineState("error", "MODULE 6 — VISION ERROR");
+  setReadiness(readinessModel, "error", "Error");
+  setPipelineState("error", "Vision error");
   appendLogEntry(detail?.message ?? "Unknown vision error.", "error");
+  renderReason();
 });
 
-eventBus.on(EVENTS.FACE_METRICS_UPDATED, renderFaceMetrics);
+eventBus.on(EVENTS.FACE_METRICS_UPDATED, (detail) => {
+  latestFaceMetrics = detail;
+  renderFaceThrottled(detail);
+});
 
 eventBus.on(EVENTS.MIC_READY, (detail) => {
   if (pausedByLeader) {
@@ -389,15 +545,18 @@ eventBus.on(EVENTS.MIC_READY, (detail) => {
     return;
   }
   waveformStage.classList.add("has-stream");
-  micToggleBtn.textContent = "Stop Microphone";
+  micToggleBtn.textContent = "Stop microphone";
   micToggleBtn.classList.add("btn--active");
   micToggleBtn.disabled = false;
-  micMeta.textContent = `${detail.deviceLabel} · ${Math.round(detail.sampleRate)}Hz`;
+  micMeta.textContent = `${detail.deviceLabel} / ${Math.round(detail.sampleRate)} Hz`;
+  setReadiness(readinessMic, "on", "On");
+  updateStartAll();
   appendLogEntry(`Microphone started (${detail.deviceLabel}).`, "audio");
+  renderReason();
 
   try {
     startVad();
-    setPipelineState("active", "MODULE 6 — AUDIO + VAD LIVE");
+    setPipelineState("active", "Audio ready");
   } catch (error) {
     appendLogEntry(`VAD error: ${error.message}`, "error");
   }
@@ -406,25 +565,34 @@ eventBus.on(EVENTS.MIC_READY, (detail) => {
 eventBus.on(EVENTS.MIC_STOPPED, () => {
   stopVad();
   waveformStage.classList.remove("has-stream");
-  micToggleBtn.textContent = "Start Microphone";
+  micToggleBtn.textContent = "Start microphone";
   micToggleBtn.classList.remove("btn--active");
   micToggleBtn.disabled = false;
   micMeta.textContent = "";
-  setPipelineState("idle", "MODULE 6 — MICROPHONE STOPPED");
+  setReadiness(readinessMic, "off", "Off");
+  updateStartAll();
+  setPipelineState("idle", "Microphone off");
   appendLogEntry("Microphone stopped.", "audio");
   renderAudioMetrics({ audioLevel: 0, vadScore: 0, voiceActive: false });
   metricVadScore.classList.add("metric-value--muted");
   metricAudioLevel.classList.add("metric-value--muted");
+  renderReason();
 });
 
 eventBus.on(EVENTS.MIC_ERROR, (detail) => {
   micToggleBtn.disabled = false;
-  micToggleBtn.textContent = "Start Microphone";
-  setPipelineState("error", "MODULE 6 — MICROPHONE ERROR");
+  micToggleBtn.textContent = "Start microphone";
+  setReadiness(readinessMic, "error", "Error");
+  updateStartAll();
+  setPipelineState("error", "Microphone error");
   appendLogEntry(`Microphone error: ${detail?.message ?? "unknown"}`, "error");
+  renderReason();
 });
 
-eventBus.on(EVENTS.AUDIO_METRICS_UPDATED, renderAudioMetrics);
+eventBus.on(EVENTS.AUDIO_METRICS_UPDATED, (detail) => {
+  latestAudioMetrics = detail;
+  renderAudioThrottled(detail);
+});
 
 cameraToggleBtn.addEventListener("click", async () => {
   if (pausedByLeader) return;
@@ -448,6 +616,75 @@ micToggleBtn.addEventListener("click", async () => {
   }
 });
 
+if (startAllBtn) {
+  startAllBtn.addEventListener("click", async () => {
+    if (captureBusy || pausedByLeader) return;
+
+    captureBusy = true;
+    startAllBtn.disabled = true;
+    startAllBtn.textContent = "Working…";
+
+    try {
+      if (isCameraActive() && isMicActive()) {
+        stopMicrophone();
+        stopCamera();
+      } else {
+        if (!isCameraActive()) {
+          try {
+            await toggleCamera();
+          } catch {
+            // Surfaced by the camera error listener.
+          }
+        }
+        if (!isMicActive()) {
+          try {
+            await toggleMicrophone();
+          } catch {
+            // Surfaced by the microphone error listener.
+          }
+        }
+      }
+    } finally {
+      captureBusy = false;
+      startAllBtn.disabled = pausedByLeader;
+      updateStartAll();
+    }
+  });
+}
+
+if (copyDiagnosticsBtn) {
+  copyDiagnosticsBtn.addEventListener("click", async () => {
+    const buildTag = document.getElementById("build-tag")?.textContent ?? "";
+    const log = [...eventLog.querySelectorAll(".log-entry")]
+      .reverse()
+      .map((entry) => entry.innerText.replace(/\s+/g, " ").trim());
+
+    const report = [
+      `VoiceShield ${buildTag}`,
+      `Time: ${new Date().toISOString()}`,
+      `Camera: ${isCameraActive() ? "on" : "off"}`,
+      `Microphone: ${isMicActive() ? "on" : "off"}`,
+      `Gate: ${gateStatus.textContent}`,
+      `Reason: ${gateReason.textContent}`,
+      `Confidence: ${confidenceValue.textContent}`,
+      `Sync: ${logicSync.querySelector(".logic-term__value")?.textContent ?? "—"}`,
+      "",
+      ...log,
+    ].join("\n");
+
+    try {
+      await navigator.clipboard.writeText(report);
+      copyStatus.textContent = "Copied";
+    } catch {
+      copyStatus.textContent = "Copy failed";
+    }
+
+    setTimeout(() => {
+      copyStatus.textContent = "";
+    }, 2500);
+  });
+}
+
 // --- Module 1 boot sequence ---
 async function boot() {
   log.info("Dashboard shell ready.");
@@ -455,14 +692,21 @@ async function boot() {
   const buildTag = document.getElementById("build-tag");
   const manifestVersion = globalThis.chrome?.runtime?.getManifest?.()?.version;
   if (buildTag && manifestVersion) {
-    buildTag.textContent = `v${manifestVersion} · Google Meet integration`;
+    buildTag.textContent = `v${manifestVersion}`;
   }
 
   bindVideoElement(webcamVideo);
   bindCanvasElement(landmarkCanvas);
   bindVadCanvasElement(waveformCanvas);
-  setPipelineState("idle", "MODULE 6 — CAMERA + MIC READY TO START");
-  appendLogEntry("Dashboard loaded. Click \"Start Camera\" and \"Start Microphone\" to begin. The decision engine is live and will gate the mic automatically.");
+
+  setReadiness(readinessCamera, "off", "Off");
+  setReadiness(readinessMic, "off", "Off");
+  setReadiness(readinessModel, "off", "Not loaded");
+  updateStartAll();
+  renderReason();
+
+  setPipelineState("idle", "Calibration console");
+  appendLogEntry("Instrument ready. Start the camera and microphone to begin.", "system");
 
   // Load any saved sensitivity settings before anything else reads a
   // threshold, so the very first evaluate() uses the person's saved values.
@@ -471,12 +715,12 @@ async function boot() {
   // React to changes made in another context (e.g. a running Meet tab).
   initSettingsSync();
 
-  // The decision engine runs for the whole session — it emits an initial
+  // The decision engine runs for the whole session. it emits an initial
   // MUTED reading immediately, then re-evaluates on every metrics update.
   startDecisionEngine();
 
   // Expose this tab's engine state to the toolbar popup (via the background
-  // service worker) — a remote control, so the popup can stay lightweight.
+  // service worker). a remote control, so the popup can stay lightweight.
   initSessionBridge("dashboard");
 
   // Pause this tab's capture whenever a Meet tab owns the engine, so two
@@ -487,3 +731,4 @@ async function boot() {
 document.addEventListener("DOMContentLoaded", () => {
   boot();
 });
+

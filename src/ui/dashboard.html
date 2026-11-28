@@ -3,275 +3,386 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoiceShield — Dashboard</title>
+  <title>VoiceShield / Instrument</title>
   <link rel="stylesheet" href="dashboard.css" />
 </head>
 <body>
 
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand__mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="20" height="20">
-          <path d="M12 2 L20 5 V11 C20 16.5 16.6 20.7 12 22 C7.4 20.7 4 16.5 4 11 V5 Z"
-                fill="none" stroke="currentColor" stroke-width="1.6"/>
-          <circle cx="12" cy="11" r="2.6" fill="currentColor"/>
-        </svg>
-      </span>
-      <span class="brand__name">VoiceShield</span>
-      <span class="brand__tag">CAMERA-ASSISTED VOICE ISOLATION</span>
-    </div>
-    <div class="topbar__status">
-      <span class="pill" id="pipeline-pill" data-state="idle">
-        <span class="pill__dot"></span>
-        <span id="pipeline-pill-label">MODULE 6 — DETECTION SENSITIVITY</span>
-      </span>
-    </div>
-  </header>
+  <div class="sheet">
 
-  <main class="layout">
-
-    <!-- ============ LEFT COLUMN: VISION ============ -->
-    <section class="col col--vision">
-      <div class="card card--preview">
-        <div class="card__header">
-          <span class="card__eyebrow">[VISION]</span>
-          <h2 class="card__title">Webcam Feed</h2>
-          <div class="card__header-actions">
-            <button id="camera-toggle-btn" class="btn btn--ghost" type="button">Start Camera</button>
-          </div>
-        </div>
-        <div class="preview" id="video-stage">
-          <video id="webcam-video" autoplay playsinline muted></video>
-          <canvas id="landmark-canvas"></canvas>
-          <div class="preview__empty" id="video-empty">
-            <p>Camera is off.</p>
-            <span class="hint">Click "Start Camera" to grant webcam access</span>
-          </div>
-        </div>
-        <p class="card__meta" id="camera-meta"></p>
+    <header class="masthead">
+      <div class="masthead__brand">
+        <span class="wordmark">VoiceShield</span>
+        <span class="wordmark__sub">Instrument 0.9 / camera-assisted voice gate</span>
       </div>
-
-      <div class="card">
-        <div class="card__header">
-          <span class="card__eyebrow">[VISION]</span>
-          <h2 class="card__title">Facial Metrics</h2>
-        </div>
-        <dl class="metric-list">
-          <div class="metric-row">
-            <dt>Face detected</dt>
-            <dd id="metric-face-detected" class="metric-value metric-value--muted">—</dd>
-          </div>
-          <div class="metric-row">
-            <dt>Mouth open score</dt>
-            <dd class="metric-value">
-              <span id="metric-mouth-open" class="metric-value--muted">—</span>
-              <div class="meter"><div class="meter__fill" id="meter-mouth-open"></div></div>
-            </dd>
-          </div>
-          <div class="metric-row">
-            <dt>Lip movement score</dt>
-            <dd class="metric-value">
-              <span id="metric-lip-movement" class="metric-value--muted">—</span>
-              <div class="meter"><div class="meter__fill" id="meter-lip-movement"></div></div>
-            </dd>
-          </div>
-          <div class="metric-row">
-            <dt>Speech pattern (multi-frame)</dt>
-            <dd class="metric-value">
-              <span id="metric-speech-pattern" class="metric-value--muted">—</span>
-              <div class="meter"><div class="meter__fill" id="meter-speech-pattern"></div></div>
-            </dd>
-          </div>
-          <div class="metric-row">
-            <dt>Head orientation (yaw / pitch)</dt>
-            <dd id="metric-head-orientation" class="metric-value metric-value--muted">—</dd>
-          </div>
-        </dl>
-      </div>
-    </section>
-
-    <!-- ============ CENTER COLUMN: DECISION GATE ============ -->
-    <section class="col col--decision">
-      <div class="card card--gate">
-        <div class="card__header card__header--center">
-          <span class="card__eyebrow">[DECISION ENGINE]</span>
-          <h2 class="card__title">Microphone Gate</h2>
-        </div>
-
-        <div class="gate" id="gate" data-status="muted">
-          <svg class="gate__svg" viewBox="0 0 220 160" aria-hidden="true">
-            <rect x="4" y="4" width="212" height="152" rx="10" class="gate__frame" />
-            <g id="gate-leaf-left" class="gate__leaf gate__leaf--left">
-              <rect x="10" y="10" width="100" height="140" rx="4" />
-            </g>
-            <g id="gate-leaf-right" class="gate__leaf gate__leaf--right">
-              <rect x="110" y="10" width="100" height="140" rx="4" />
-            </g>
+      <div class="masthead__meta">
+        <span class="status" id="pipeline-pill" data-state="idle">
+          <span class="status__mark" aria-hidden="true"></span>
+          <span id="pipeline-pill-label">Calibration console</span>
+        </span>
+        <span class="trust">
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <rect x="3.2" y="7" width="9.6" height="7" fill="none" stroke="currentColor" stroke-width="1.2"/>
+            <path d="M5.4 7 V5.2 a2.6 2.6 0 0 1 5.2 0 V7" fill="none" stroke="currentColor" stroke-width="1.2"/>
           </svg>
-          <div class="gate__status" id="gate-status">MUTED</div>
-        </div>
-
-        <div class="logic-readout">
-          <div class="logic-term" id="logic-visual" data-value="false">
-            <span class="logic-term__label">VISUAL SPEAKING</span>
-            <span class="logic-term__value">FALSE</span>
-          </div>
-          <span class="logic-op">AND</span>
-          <div class="logic-term" id="logic-audio" data-value="false">
-            <span class="logic-term__label">VOICE ACTIVITY</span>
-            <span class="logic-term__value">FALSE</span>
-          </div>
-          <span class="logic-op">AND</span>
-          <div class="logic-term" id="logic-sync" data-value="false">
-            <span class="logic-term__label">A/V SYNC</span>
-            <span class="logic-term__value">0%</span>
-          </div>
-          <span class="logic-op">=</span>
-          <div class="logic-term logic-term--result" id="logic-result" data-value="false">
-            <span class="logic-term__label">MIC STATUS</span>
-            <span class="logic-term__value">MUTED</span>
-          </div>
-        </div>
-
-        <div class="confidence">
-          <span class="confidence__label">Decision confidence</span>
-          <div class="confidence__track">
-            <div class="confidence__fill" id="confidence-fill"></div>
-          </div>
-          <span class="confidence__value" id="confidence-value">0%</span>
-        </div>
+          On-device / no recordings
+        </span>
       </div>
-    </section>
+    </header>
+    <div class="masthead__rule" aria-hidden="true"></div>
 
-    <!-- ============ RIGHT COLUMN: AUDIO ============ -->
-    <section class="col col--audio">
-      <div class="card">
-        <div class="card__header">
-          <span class="card__eyebrow">[AUDIO]</span>
-          <h2 class="card__title">Microphone Waveform</h2>
-          <div class="card__header-actions">
-            <button id="mic-toggle-btn" class="btn btn--ghost" type="button">Start Microphone</button>
+    <main>
+
+      <section class="hero" aria-labelledby="gate-title">
+        <div class="hero__main">
+
+          <div class="section-head">
+            <h1 id="gate-title">The Gate</h1>
+            <p>Three independent readings hold the microphone closed until they agree: lips moving, voice present, and the two correlated in time.</p>
+          </div>
+
+          <figure class="gate-plate">
+            <figcaption class="figure-label">Fig. 01 / gate section, plan view</figcaption>
+            <div class="gate" id="gate" data-status="muted">
+              <svg class="gate__drawing" viewBox="0 0 560 380" aria-hidden="true">
+                <defs>
+                  <pattern id="gateHatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <line x1="0" y1="0" x2="0" y2="9" stroke="var(--rule-strong)" stroke-width="0.55" opacity="0.5" />
+                  </pattern>
+                  <clipPath id="gateClip">
+                    <rect x="64" y="56" width="432" height="268" />
+                  </clipPath>
+                </defs>
+
+                <g class="gate__marks" aria-hidden="true">
+                  <path d="M26 26 h16 M26 26 v16" />
+                  <path d="M534 26 h-16 M534 26 v16" />
+                  <path d="M26 354 h16 M26 354 v-16" />
+                  <path d="M534 354 h-16 M534 354 v-16" />
+                </g>
+
+                <rect class="gate__frame" x="54" y="46" width="452" height="288" />
+
+                <g clip-path="url(#gateClip)">
+                <g class="gate__leaf gate__leaf--left">
+                  <rect class="gate__leaf-body" x="64" y="56" width="210" height="268" />
+                  <rect class="gate__leaf-hatch" x="64" y="56" width="210" height="268" />
+                  <line class="gate__leaf-line" x1="82" y1="76" x2="82" y2="304" />
+                  <line class="gate__leaf-line" x1="256" y1="76" x2="256" y2="304" />
+                  <line class="gate__rib" x1="82" y1="140" x2="256" y2="140" />
+                  <line class="gate__rib" x1="82" y1="190" x2="256" y2="190" />
+                  <line class="gate__rib" x1="82" y1="240" x2="256" y2="240" />
+                  <circle class="gate__bolt" cx="86" cy="80" r="2.4" />
+                  <circle class="gate__bolt" cx="252" cy="80" r="2.4" />
+                  <circle class="gate__bolt" cx="86" cy="300" r="2.4" />
+                  <circle class="gate__bolt" cx="252" cy="300" r="2.4" />
+                  <circle class="gate__hinge" cx="68" cy="92" r="3.2" />
+                  <circle class="gate__hinge" cx="68" cy="288" r="3.2" />
+                </g>
+                <g class="gate__leaf gate__leaf--right">
+                  <rect class="gate__leaf-body" x="286" y="56" width="210" height="268" />
+                  <rect class="gate__leaf-hatch" x="286" y="56" width="210" height="268" />
+                  <line class="gate__leaf-line" x1="304" y1="76" x2="304" y2="304" />
+                  <line class="gate__leaf-line" x1="478" y1="76" x2="478" y2="304" />
+                  <line class="gate__rib" x1="304" y1="140" x2="478" y2="140" />
+                  <line class="gate__rib" x1="304" y1="190" x2="478" y2="190" />
+                  <line class="gate__rib" x1="304" y1="240" x2="478" y2="240" />
+                  <circle class="gate__bolt" cx="308" cy="80" r="2.4" />
+                  <circle class="gate__bolt" cx="474" cy="80" r="2.4" />
+                  <circle class="gate__bolt" cx="308" cy="300" r="2.4" />
+                  <circle class="gate__bolt" cx="474" cy="300" r="2.4" />
+                  <circle class="gate__hinge" cx="492" cy="92" r="3.2" />
+                  <circle class="gate__hinge" cx="492" cy="288" r="3.2" />
+                </g>
+                </g>
+
+                <rect class="gate__aperture-cap" x="266" y="48" width="28" height="8" />
+                <rect class="gate__aperture-cap" x="266" y="324" width="28" height="8" />
+                <rect class="gate__beam" x="274" y="56" width="12" height="268" />
+                <line class="gate__axis" x1="280" y1="34" x2="280" y2="342" />
+
+                <g class="gate__dim">
+                  <line x1="274" y1="28" x2="286" y2="28" />
+                  <line x1="274" y1="23" x2="274" y2="33" />
+                  <line x1="286" y1="23" x2="286" y2="33" />
+                  <text x="292" y="32">12 CLEAR</text>
+
+                  <line x1="54" y1="360" x2="506" y2="360" />
+                  <line x1="54" y1="354" x2="54" y2="366" />
+                  <line x1="506" y1="354" x2="506" y2="366" />
+                  <text x="280" y="376" text-anchor="middle">452 SEAL PLANE</text>
+                </g>
+
+                <text class="gate__label" x="78" y="78">SEAL A</text>
+                <text class="gate__label" x="482" y="312" text-anchor="end">SEAL B</text>
+              </svg>
+
+              <div class="gate__stamp">
+                <span class="gate__status" id="gate-status" role="status" aria-live="polite">SEALED</span>
+                <span class="gate__caption" id="gate-substatus">Mic muted / transmit closed</span>
+              </div>
+            </div>
+          </figure>
+
+          <p class="gate__reason" id="gate-reason">Start the camera and microphone to test the gate.</p>
+
+        </div>
+
+        <aside class="hero__side" aria-labelledby="reading-title">
+          <div class="ledger">
+            <div class="ledger__head">
+              <h2 id="reading-title">Reading</h2>
+              <span class="ledger__live"><span aria-hidden="true"></span>Sheet 01</span>
+            </div>
+
+            <dl class="ledger__rows">
+              <div class="ledger__row">
+                <dt>Face</dt>
+                <dd id="metric-face-detected">—</dd>
+              </div>
+              <div class="ledger__row">
+                <dt>Head</dt>
+                <dd id="metric-head-orientation">—</dd>
+              </div>
+              <div class="ledger__row">
+                <dt>Session</dt>
+                <dd>Dashboard</dd>
+              </div>
+            </dl>
+
+            <div class="ledger__conditions">
+              <h3>Conditions</h3>
+              <div class="condition" id="logic-visual" data-value="false">
+                <span class="condition__mark" aria-hidden="true"></span>
+                <span class="condition__name">Lips moving</span>
+                <span class="logic-term__value">WAITING</span>
+              </div>
+              <div class="condition" id="logic-audio" data-value="false">
+                <span class="condition__mark" aria-hidden="true"></span>
+                <span class="condition__name">Voice present</span>
+                <span class="logic-term__value">WAITING</span>
+              </div>
+              <div class="condition" id="logic-sync" data-value="false">
+                <span class="condition__mark" aria-hidden="true"></span>
+                <span class="condition__name">Lip / voice sync</span>
+                <span class="logic-term__value">WAITING</span>
+              </div>
+              <div class="condition condition--result" id="logic-result" data-value="false">
+                <span class="condition__name">Gate</span>
+                <span class="logic-term__value">MUTED</span>
+              </div>
+            </div>
+
+            <div class="evidence">
+              <span>Evidence</span>
+              <span class="ruler" aria-hidden="true"><span class="ruler__fill" id="confidence-fill"></span></span>
+              <span id="confidence-value">0%</span>
+            </div>
+          </div>
+
+          <div class="side-note">
+            <div class="side-note__row"><span>Mode</span><span>Calibration</span></div>
+            <div class="side-note__row"><span>Call</span><span>Not connected</span></div>
+            <div class="side-note__row"><span>Output</span><span>Local analysis</span></div>
+            <p>Start both devices, face the camera, and speak normally. The gate opens only while the three conditions agree.</p>
+          </div>
+        </aside>
+
+        <div class="readiness" aria-label="Capture readiness">
+          <div class="readiness__item" id="readiness-camera" data-state="off">
+            <span class="readiness__mark" aria-hidden="true"></span>
+            <span class="readiness__label">Camera</span>
+            <span class="readiness__state">Off</span>
+            <button id="camera-toggle-btn" class="link-btn" type="button">Start camera</button>
+          </div>
+          <div class="readiness__item" id="readiness-mic" data-state="off">
+            <span class="readiness__mark" aria-hidden="true"></span>
+            <span class="readiness__label">Microphone</span>
+            <span class="readiness__state">Off</span>
+            <button id="mic-toggle-btn" class="link-btn" type="button">Start microphone</button>
+          </div>
+          <div class="readiness__item" id="readiness-model" data-state="off">
+            <span class="readiness__mark" aria-hidden="true"></span>
+            <span class="readiness__label">Face model</span>
+            <span class="readiness__state">Not loaded</span>
+          </div>
+
+          <div class="readiness__action">
+            <button id="start-all-btn" class="btn btn--solid" type="button">Begin capture</button>
+            <span class="hero__note">Analysis only. Meet controls the call in its own tab.</span>
           </div>
         </div>
-        <div class="waveform" id="waveform-stage">
-          <canvas id="waveform-canvas"></canvas>
-          <div class="preview__empty" id="audio-empty">
-            <p>Microphone is off.</p>
-            <span class="hint">Click "Start Microphone" to grant mic access</span>
-          </div>
-        </div>
-        <p class="card__meta card__meta--chain">Highpass 90Hz → voice emphasis → lowpass 7.5kHz → compressor → noise gate</p>
-        <p class="card__meta" id="mic-meta"></p>
-      </div>
+      </section>
 
-      <div class="card">
-        <div class="card__header">
-          <span class="card__eyebrow">[VAD]</span>
-          <h2 class="card__title">Voice Activity</h2>
+      <section class="capture" aria-labelledby="capture-title">
+        <h2 class="visually-hidden" id="capture-title">Capture</h2>
+
+        <div class="plate plate--vision">
+          <div class="plate__head">
+            <h2>Vision</h2>
+            <span class="plate__meta" id="camera-meta"></span>
+          </div>
+          <div class="preview" id="video-stage">
+            <video id="webcam-video" autoplay playsinline muted aria-label="Mirrored webcam preview"></video>
+            <canvas id="landmark-canvas" aria-hidden="true"></canvas>
+            <div class="preview__empty" id="video-empty">
+              <span class="empty__mark" aria-hidden="true"></span>
+              <p>Camera off</p>
+              <span class="hint">Start the camera to see the landmark overlay.</span>
+            </div>
+          </div>
+          <div class="spec">
+            <div class="spec__row">
+              <span>Mouth open</span>
+              <span id="metric-mouth-open" class="metric-value--muted">—</span>
+              <span class="meter" aria-hidden="true"><span class="meter__fill" id="meter-mouth-open"></span></span>
+            </div>
+            <div class="spec__row">
+              <span>Lip movement</span>
+              <span id="metric-lip-movement" class="metric-value--muted">—</span>
+              <span class="meter" aria-hidden="true"><span class="meter__fill" id="meter-lip-movement"></span></span>
+            </div>
+            <div class="spec__row">
+              <span>Speech pattern</span>
+              <span id="metric-speech-pattern" class="metric-value--muted">—</span>
+              <span class="meter" aria-hidden="true"><span class="meter__fill" id="meter-speech-pattern"></span></span>
+            </div>
+          </div>
+          <p class="plate__note">478-point face mesh / mirrored preview, unmirrored analysis / head pose from the facial transform.</p>
         </div>
-        <dl class="metric-list">
-          <div class="metric-row">
-            <dt>Speech probability</dt>
-            <dd class="metric-value">
+
+        <div class="plate plate--audio">
+          <div class="plate__head">
+            <h2>Voice</h2>
+            <span class="plate__meta" id="mic-meta"></span>
+          </div>
+          <div class="waveform" id="waveform-stage">
+            <canvas id="waveform-canvas" aria-hidden="true"></canvas>
+            <div class="preview__empty" id="audio-empty">
+              <span class="empty__mark" aria-hidden="true"></span>
+              <p>Microphone off</p>
+              <span class="hint">Start the microphone to see the waveform.</span>
+            </div>
+          </div>
+          <div class="spec">
+            <div class="spec__row">
+              <span>Speech probability</span>
               <span id="metric-vad-score" class="metric-value--muted">—</span>
-              <div class="meter"><div class="meter__fill" id="meter-vad-score"></div></div>
-            </dd>
+              <span class="meter" aria-hidden="true"><span class="meter__fill" id="meter-vad-score"></span></span>
+            </div>
+            <div class="spec__row">
+              <span>Input level</span>
+              <span id="metric-audio-level" class="metric-value--muted">—</span>
+              <span class="meter meter--empty" aria-hidden="true"></span>
+            </div>
+            <div class="spec__row">
+              <span>Noise gate</span>
+              <span id="metric-noise-gate" class="metric-value--muted">CLOSED</span>
+              <span class="meter meter--empty" aria-hidden="true"></span>
+            </div>
           </div>
-          <div class="metric-row">
-            <dt>Input level (RMS)</dt>
-            <dd id="metric-audio-level" class="metric-value metric-value--muted">—</dd>
-          </div>
-          <div class="metric-row">
-            <dt>Noise gate</dt>
-            <dd id="metric-noise-gate" class="metric-value metric-value--muted">CLOSED</dd>
-          </div>
-        </dl>
-      </div>
-
-      <div class="card card--log">
-        <div class="card__header">
-          <span class="card__eyebrow">[SYSTEM]</span>
-          <h2 class="card__title">Event Log</h2>
+          <p class="plate__note">Highpass 90 Hz / presence 1.8 kHz / lowpass 7.5 kHz / compressor / gate. The VAD reads the raw tap, before the DSP chain.</p>
         </div>
-        <ul class="log-list" id="event-log">
-          <li class="log-entry log-entry--system">Dashboard shell initialized. Waiting for camera/mic modules.</li>
-        </ul>
-      </div>
-    </section>
+      </section>
 
-  </main>
+      <section class="calibration" aria-labelledby="calibration-title">
+        <div class="section-head section-head--row">
+          <h2 id="calibration-title">Calibration</h2>
+          <p>Three controls change the gate live. The advanced sheet exposes the evidence thresholds behind them.</p>
+        </div>
 
-  <section class="card card--settings">
-    <div class="card__header">
-      <span class="card__eyebrow">[SETTINGS]</span>
-      <h2 class="card__title">Detection Sensitivity</h2>
-      <div class="card__header-actions">
-        <button id="settings-reset-btn" class="btn btn--ghost" type="button">Reset to defaults</button>
-      </div>
-    </div>
+        <div class="calibration__grid">
+          <label class="field">
+            <span class="field__head"><span class="field__label">Lip movement sensitivity</span><span class="field__value" id="setting-lip-movement-value">0.30</span></span>
+            <input type="range" id="setting-lip-movement" min="0.05" max="0.6" step="0.01" aria-describedby="help-lip" />
+            <span class="field__scale"><span>Strict</span><span>Responsive</span></span>
+            <span class="field__help" id="help-lip">Lower values need more lip motion before the gate counts it. Raise it if your mouth reads as still while you speak.</span>
+          </label>
 
-    <div class="settings-grid">
-      <label class="settings-field">
-        <span class="settings-field__label">Lip movement sensitivity</span>
-        <input type="range" id="setting-lip-movement" min="0.05" max="0.6" step="0.01" />
-        <span class="settings-field__value" id="setting-lip-movement-value">0.30</span>
-      </label>
-      <label class="settings-field">
-        <span class="settings-field__label">Voice activity sensitivity</span>
-        <input type="range" id="setting-vad" min="0.1" max="0.9" step="0.01" />
-        <span class="settings-field__value" id="setting-vad-value">0.50</span>
-      </label>
-      <label class="settings-field">
-        <span class="settings-field__label">Hold time (smoothing)</span>
-        <input type="range" id="setting-hold-time" min="100" max="1500" step="50" />
-        <span class="settings-field__value" id="setting-hold-time-value">500ms</span>
-      </label>
-    </div>
+          <label class="field">
+            <span class="field__head"><span class="field__label">Voice activity sensitivity</span><span class="field__value" id="setting-vad-value">0.50</span></span>
+            <input type="range" id="setting-vad" min="0.1" max="0.9" step="0.01" aria-describedby="help-vad" />
+            <span class="field__scale"><span>Strict</span><span>Responsive</span></span>
+            <span class="field__help" id="help-vad">Lower values require louder speech above the room floor. Raise it in a quiet room for a faster response.</span>
+          </label>
 
-    <details class="settings-advanced">
-      <summary>Advanced calibration</summary>
-      <div class="settings-grid">
-        <label class="settings-field">
-          <span class="settings-field__label">Head yaw max</span>
-          <input type="range" id="setting-yaw" min="5" max="45" step="1" />
-          <span class="settings-field__value" id="setting-yaw-value">25°</span>
-        </label>
-        <label class="settings-field">
-          <span class="settings-field__label">Head pitch max</span>
-          <input type="range" id="setting-pitch" min="5" max="45" step="1" />
-          <span class="settings-field__value" id="setting-pitch-value">20°</span>
-        </label>
-        <label class="settings-field">
-          <span class="settings-field__label">Mouth open threshold</span>
-          <input type="range" id="setting-mouth-open" min="0.05" max="0.6" step="0.01" />
-          <span class="settings-field__value" id="setting-mouth-open-value">0.15</span>
-        </label>
-        <label class="settings-field">
-          <span class="settings-field__label">Speech pattern: min active fraction</span>
-          <input type="range" id="setting-active-fraction" min="0.1" max="0.8" step="0.01" />
-          <span class="settings-field__value" id="setting-active-fraction-value">0.35</span>
-        </label>
-        <label class="settings-field">
-          <span class="settings-field__label">Speech pattern: min variability</span>
-          <input type="range" id="setting-variability" min="0.01" max="0.2" step="0.005" />
-          <span class="settings-field__value" id="setting-variability-value">0.050</span>
-        </label>
-        <label class="settings-field">
-          <span class="settings-field__label">A/V sync threshold</span>
-          <input type="range" id="setting-sync" min="0" max="0.6" step="0.01" />
-          <span class="settings-field__value" id="setting-sync-value">0.15</span>
-        </label>
-      </div>
-    </details>
+          <label class="field">
+            <span class="field__head"><span class="field__label">Hold time</span><span class="field__value" id="setting-hold-time-value">500ms</span></span>
+            <input type="range" id="setting-hold-time" min="100" max="1500" step="50" aria-describedby="help-hold" />
+            <span class="field__scale"><span>Quick close</span><span>Long hold</span></span>
+            <span class="field__help" id="help-hold">How long the gate stays open after speech drops. Longer holds avoid cutting off pauses; shorter holds close sooner.</span>
+          </label>
+        </div>
 
-    <p class="card__meta">Changes apply live — no need to restart the camera or mic. Saved automatically for next time.</p>
-  </section>
+        <details class="advanced">
+          <summary>Advanced calibration</summary>
+          <div class="calibration__grid calibration__grid--advanced">
+            <label class="field">
+              <span class="field__head"><span class="field__label">Head yaw max</span><span class="field__value" id="setting-yaw-value">25°</span></span>
+              <input type="range" id="setting-yaw" min="5" max="45" step="1" />
+            </label>
+            <label class="field">
+              <span class="field__head"><span class="field__label">Head pitch max</span><span class="field__value" id="setting-pitch-value">20°</span></span>
+              <input type="range" id="setting-pitch" min="5" max="45" step="1" />
+            </label>
+            <label class="field">
+              <span class="field__head"><span class="field__label">Mouth open threshold</span><span class="field__value" id="setting-mouth-open-value">0.15</span></span>
+              <input type="range" id="setting-mouth-open" min="0.05" max="0.6" step="0.01" />
+              <span class="field__help">Display only. Not part of the gate decision.</span>
+            </label>
+            <label class="field">
+              <span class="field__head"><span class="field__label">Speech pattern / active fraction</span><span class="field__value" id="setting-active-fraction-value">0.35</span></span>
+              <input type="range" id="setting-active-fraction" min="0.1" max="0.8" step="0.01" />
+            </label>
+            <label class="field">
+              <span class="field__head"><span class="field__label">Speech pattern / variability</span><span class="field__value" id="setting-variability-value">0.050</span></span>
+              <input type="range" id="setting-variability" min="0.01" max="0.2" step="0.005" />
+            </label>
+            <label class="field">
+              <span class="field__head"><span class="field__label">A/V sync threshold</span><span class="field__value" id="setting-sync-value">0.15</span></span>
+              <input type="range" id="setting-sync" min="0" max="0.6" step="0.01" />
+            </label>
+          </div>
+        </details>
 
-  <footer class="footer">
-    <span>All processing runs on-device. No audio or video leaves this machine.</span>
-    <span id="build-tag">v0.9.0 · Google Meet integration</span>
-  </footer>
+        <div class="calibration__foot">
+          <button id="settings-reset-btn" class="link-btn" type="button">Reset to defaults</button>
+          <span>Changes apply live / saved on this device</span>
+        </div>
+      </section>
+
+      <section class="record" aria-labelledby="record-title">
+        <div class="record__log">
+          <div class="record__head">
+            <h2 id="record-title">Record</h2>
+            <span>Last 50 events</span>
+          </div>
+          <ol class="log-list" id="event-log"></ol>
+          <div class="record__actions">
+            <button id="copy-diagnostics-btn" class="link-btn" type="button">Copy diagnostics</button>
+            <span id="copy-status" class="record__copy-status" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+
+        <aside class="record__privacy">
+          <h3>On-device</h3>
+          <p>Camera frames, audio samples and every derived metric stay in this tab. No recordings are written. No audio or video is sent to a server.</p>
+          <p class="record__path">Camera → landmarks → gate ← VAD ← Mic</p>
+          <p class="record__fine">Meet still sends call audio as usual. VoiceShield never records or uploads it.</p>
+        </aside>
+      </section>
+
+    </main>
+
+    <footer class="colophon">
+      <span>VoiceShield / Department of Data Science, ACE Engineering College</span>
+      <span>On-device / no recordings</span>
+      <span id="build-tag">v0.9.0</span>
+    </footer>
+
+  </div>
 
   <script type="module" src="dashboard.js"></script>
 </body>
 </html>
+
