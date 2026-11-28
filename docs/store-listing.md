@@ -112,7 +112,7 @@ git archive --format=zip -o dist/voiceshield-0.9.0.zip HEAD
 
 `.gitattributes` excludes `tests/`, `docs/`, `package.json`, `README.md`,
 `.gitignore`, `.gitattributes`, and `.worktrees/` (untracked). The zip root must be the
-extension root: `manifest.json` is the first entry, with `src/`, `icons/`, `assets/` and
+extension root: `manifest.json` sits at the zip root, with `src/`, `icons/`, `assets/` and
 `vendor/` beside it. No `voiceshield/` wrapper folder and no nested extension copy.
 
 ## 8. Submission steps
