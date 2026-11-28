@@ -269,7 +269,12 @@ Live Meet behavior (selectors, the double-capture permission prompt, MediaPipe d
 **Packaging.** After committing, build the store zip with:
 
 ```powershell
-git archive --format=zip --prefix=voiceshield/ -o dist/voiceshield-0.9.0.zip HEAD
+git archive --format=zip -o dist/voiceshield-0.9.0.zip HEAD
 ```
+
+The zip root **is** the extension root: `manifest.json` sits at the top of the zip, not
+inside a `voiceshield/` folder. This is what Chrome Web Store expects. To load the
+extension unpacked, extract the zip and select the extracted folder that directly contains
+`manifest.json` (for example `dist\voiceshield-0.9.0`), not `dist` and not the `.zip` file.
 
 `.gitattributes` excludes tests, docs, package metadata, and `.worktrees/`. Store copy, permission justifications, and the submission checklist are in [`docs/store-listing.md`](docs/store-listing.md); the privacy policy source is [`docs/privacy.html`](docs/privacy.html) (host it at a public URL before submitting).

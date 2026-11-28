@@ -107,13 +107,13 @@ settings store.
 Run from the repository root after committing the release:
 
 ```powershell
-git archive --format=zip --prefix=voiceshield/ -o dist/voiceshield-0.9.0.zip HEAD
+git archive --format=zip -o dist/voiceshield-0.9.0.zip HEAD
 ```
 
 `.gitattributes` excludes `tests/`, `docs/`, `package.json`, `README.md`,
-`.gitignore`, `.gitattributes`, and `.worktrees/` (untracked). Verify the zip
-contains `manifest.json` at the `voiceshield/` root and no nested extension
-copy.
+`.gitignore`, `.gitattributes`, and `.worktrees/` (untracked). The zip root must be the
+extension root: `manifest.json` is the first entry, with `src/`, `icons/`, `assets/` and
+`vendor/` beside it. No `voiceshield/` wrapper folder and no nested extension copy.
 
 ## 8. Submission steps
 
