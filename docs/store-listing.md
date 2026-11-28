@@ -30,8 +30,8 @@ settings store.
 > - All camera and microphone processing happens locally. No audio, video, or
 >   derived metric is sent anywhere, stored, or sold.
 > - Works automatically inside Google Meet. A small badge shows the live
->   decision; the dashboard shows the full pipeline and lets you tune
->   sensitivity.
+>   decision; the dashboard shows the full pipeline and calibrates the gate
+>   to your room automatically.
 > - Fails closed: if the camera or microphone stops, or the analysis crashes,
 >   the mic is muted rather than left open.
 > - Respects manual control: if you click Meet's mute button yourself,
@@ -57,7 +57,7 @@ settings store.
 
 | Permission | Justification |
 |---|---|
-| `storage` | Persists the user's local sensitivity thresholds in `chrome.storage.local`. No personal data is stored. |
+| `storage` | Persists the user's local calibration settings in `chrome.storage.local`. No personal data is stored. |
 | `tabs` | The popup needs to find the extension's own dashboard tab and open Google Meet tabs to show session state and send Start/Stop analysis-capture commands. The extension does not read browsing history or collect tab data. |
 | Host permission `https://meet.google.com/*` | The analysis engine is injected only into Google Meet calls. No other site is accessed. |
 | Camera / microphone (runtime prompts) | Used only for local facial-landmark and voice-activity analysis. Frames/samples are never recorded, stored, or transmitted. |
@@ -68,7 +68,7 @@ settings store.
 ## 4. Data-use disclosures
 
 - **Collection:** none. Audio/video/metrics are processed in memory and
-  discarded; only numeric sensitivity settings are stored locally.
+  discarded; only numeric calibration settings are stored locally.
 - **Sale/transfer:** none.
 - **Human review:** none.
 - **Analytics/ads:** none.
@@ -127,3 +127,5 @@ extension root: `manifest.json` sits at the zip root, with `src/`, `icons/`, `as
 
 **Do not upload without explicit project approval.** The upload is a separate,
 gated action from building the zip.
+
+

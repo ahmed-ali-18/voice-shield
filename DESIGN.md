@@ -94,6 +94,14 @@ and uses a heavier value.
 no border. `Stop analysis camera` / `Stop analysis mic` turn red because they
 interrupt capture.
 
+**Automatic calibration.** The engine samples 3 seconds of quiet when capture
+first starts, then raises the lip and voice thresholds if the resting face is
+jittery or the room is loud. The factory defaults are the floor, so automatic
+calibration never loosens the gate. A short stats row shows the room and
+lip-rest labels plus the applied thresholds; the card carries the mode badge,
+**Calibrate now**, and a **Manual override** disclosure. A failed sample leaves
+the live thresholds untouched and says why.
+
 **Preview panels.** 16:9 dark stage (`#0f172a`), rounded 10px, with a centred
 empty state and a light-on-dark message. Once a stream is attached the empty
 state is removed.
@@ -136,6 +144,10 @@ Meet's actual mic state, with `In sync` / `Override` as the reconciliation tag.
 | `src/ui/dashboard.html` | App shell, gate illustration, cards |
 | `src/ui/dashboard.css` | Tokens, layout, components, responsive rules |
 | `src/ui/dashboard.js` | Gate state, reasons, metrics, log, controls |
+| `src/ui/settings-panel.js` | Wires the manual threshold sliders |
+| `src/ui/calibration-panel.js` | Automatic mode, calibration card, manual override |
+| `src/decision/auto-calibrator.js` | Quiet-sample collection and threshold derivation |
+| `src/utils/calibration-store.js` | Persists the automatic/manual mode and last sample |
 | `src/popup/popup.html` | Popup structure |
 | `src/popup/popup.css` | Popup styling |
 | `src/popup/popup.js` | Session polling, gate state, call-mic reconciliation |
@@ -152,9 +164,13 @@ Local, git-ignored, in `.impeccable/shots/`:
 - `saas-popup-active.png`, `saas-popup-empty-v2.png`
 - `saas-badge-override.png`, `saas-badge-open.png`, `saas-badge-warming.png`,
   `saas-badge-standby.png`, `saas-badge-error-v2.png`
+- `auto-calibration-auto.png`, `auto-calibration-manual-open.png`,
+  `auto-calibration-manual-mode-v2.png`
 
 ## 10. Change log
 
 - Current design pass: replaced the instrument-sheet/paper world and
   Instrument/IBM Plex fonts with the light Inter system described here. The
   in-call badge keeps a dark surface for contrast over video.
+- Automatic calibration: the Calibration card now defaults to an engine-run
+  3-second room sample, with manual thresholds behind an explicit override.

@@ -257,13 +257,51 @@
         </div>
       </section>
 
-      <section class="card calibration" aria-labelledby="calibration-title">
+      <section class="card calibration" id="calibration-card" aria-labelledby="calibration-title">
         <div class="card__head card__head--row card__head--top">
           <div>
             <h2 id="calibration-title">Calibration</h2>
-            <p class="lede">Three controls change the gate live. Advanced settings expose the thresholds behind them.</p>
+            <p class="lede" id="calibration-lede">Automatic. The engine samples the room and sets the lip and voice thresholds. You can still override them.</p>
+          </div>
+          <span class="badge badge--live" id="calibration-mode-badge">Automatic</span>
+        </div>
+
+        <div class="calibration__stats" aria-label="Calibration readings">
+          <div class="calibration__stat">
+            <span class="calibration__label">Room</span>
+            <span class="calibration__value" id="calibration-room">Not sampled</span>
+          </div>
+          <div class="calibration__stat">
+            <span class="calibration__label">Lip rest</span>
+            <span class="calibration__value" id="calibration-lip-rest">—</span>
+          </div>
+          <div class="calibration__stat">
+            <span class="calibration__label">Voice threshold</span>
+            <span class="calibration__value" id="calibration-vad">0.50</span>
+          </div>
+          <div class="calibration__stat">
+            <span class="calibration__label">Lip threshold</span>
+            <span class="calibration__value" id="calibration-lip">0.30</span>
+          </div>
+          <div class="calibration__stat">
+            <span class="calibration__label">Hold</span>
+            <span class="calibration__value" id="calibration-hold">500 ms</span>
           </div>
         </div>
+
+        <p class="calibration__status" id="calibration-status" role="status" aria-live="polite">Automatic. Start capture to sample this room.</p>
+
+        <div class="calibration__actions">
+          <button id="calibrate-now-btn" class="btn btn--secondary" type="button">Calibrate now</button>
+          <button id="calibration-manual-btn" class="link-btn" type="button">Manual override</button>
+          <span class="calibration__actions-note">A sample takes 3 seconds. Stay quiet and still.</span>
+        </div>
+
+        <div class="calibration__manual" id="calibration-manual" hidden>
+          <div class="calibration__manual-head">
+            <h3>Manual thresholds</h3>
+            <p>Moving any slider switches the gate to manual and stops automatic calibration.</p>
+          </div>
 
         <div class="calibration__grid">
           <label class="field">
@@ -319,9 +357,13 @@
           </div>
         </details>
 
-        <div class="calibration__foot">
-          <button id="settings-reset-btn" class="link-btn" type="button">Reset to defaults</button>
-          <span>Changes apply live and are saved on this device.</span>
+          <div class="calibration__foot">
+            <div class="calibration__foot-actions">
+              <button id="settings-reset-btn" class="link-btn" type="button">Reset to defaults</button>
+              <button id="calibration-auto-btn" class="link-btn" type="button">Use automatic</button>
+            </div>
+            <span>Changes apply live and are saved on this device.</span>
+          </div>
         </div>
       </section>
 
@@ -354,6 +396,11 @@
       <span id="build-tag">v0.9.0</span>
     </footer>
 
+  </div>
+
+  <div class="toast" id="calibration-toast" role="status" aria-live="polite" hidden>
+    <span class="toast__dot" aria-hidden="true"></span>
+    <span id="calibration-toast-text"></span>
   </div>
 
   <script type="module" src="dashboard.js"></script>

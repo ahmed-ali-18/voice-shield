@@ -28,6 +28,7 @@ import {
 } from "../vad/vad-controller.js";
 import { startDecisionEngine } from "../decision/decision-controller.js";
 import { initSettingsPanel } from "./settings-panel.js";
+import { initCalibrationPanel } from "./calibration-panel.js";
 import { initSessionBridge, setSessionMeta } from "../utils/session-bridge.js";
 
 const log = createLogger("ui/dashboard");
@@ -707,11 +708,15 @@ async function boot() {
   renderReason();
 
   setPipelineState("idle", "Calibration console");
-  appendLogEntry("Instrument ready. Start the camera and microphone to begin.", "system");
+  appendLogEntry("VoiceShield ready. Start the camera and microphone to begin.", "system");
 
   // Load any saved sensitivity settings before anything else reads a
   // threshold, so the very first evaluate() uses the person's saved values.
   await initSettingsPanel();
+
+  // Automatic calibration: loads the saved profile, renders the calibration
+  // card, and samples the room once capture starts.
+  await initCalibrationPanel();
 
   // React to changes made in another context (e.g. a running Meet tab).
   initSettingsSync();

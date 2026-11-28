@@ -42,7 +42,7 @@ This was a deliberate, staged scope: the original brief asked for a *simulated* 
 **Three surfaces:**
 
 1. **The toolbar popup** - click the VoiceShield toolbar icon. A compact remote-control popup shows the live gate state, face/voice/sync metrics, and Start/Stop Camera + Microphone buttons for whichever session is running. During a Meet call these are labeled "Analysis Camera"/"Analysis Mic" so it's clear they control VoiceShield's own capture, never the call's audio. The popup never hosts the engine itself — closing it can't kill your streams.
-2. **The dashboard tab** — click "Open Dashboard" in the popup (or it opens automatically on install). Good for calibrating Detection Sensitivity settings before a call, or testing detection quality in isolation.
+2. **The dashboard tab** — click "Open Dashboard" in the popup (or it opens automatically on install). Good for the automatic room calibration before a call, or testing detection quality in isolation.
 3. **Inside an actual Google Meet call** - join any `meet.google.com` call. VoiceShield injects automatically: a small floating badge appears bottom-left showing the desired gate state and Meet's actual mic state, and Meet's own mic icon toggles to match VoiceShield's decision in real time. No dashboard tab needs to be open for this — it runs independently inside the Meet tab itself.
 
 Settings you tune in the dashboard apply live to a running Meet engine (both contexts share the persisted `chrome.storage.local` values and listen for changes).
@@ -132,7 +132,7 @@ audio/  ──raw samples───► vad/  ──AUDIO_METRICS_UPDATED───
 2. **vad/** reads raw microphone samples, computes RMS energy, calibrates an adaptive noise floor, and derives a 0–1 speech probability plus a debounced voice-active boolean.
 3. **decision/** holds the latest reading from both, requires all three of: multi-frame visual speech pattern, voice activity, and audio-visual time-correlation (§4) — debounces the result — and emits the final `ACTIVE`/`MUTED` status.
 4. **audio/** separately runs a real DSP enhancement chain (highpass → voice-emphasis → lowpass → compressor → noise gate) whose gate gain is driven directly by the decision engine's live reading, so ambient sound between confirmed speech is physically attenuated on the processed output.
-5. **ui/** renders all of the above live, and lets you tune every threshold via the Detection Sensitivity panel without restarting anything.
+5. **ui/** renders all of the above live, calibrates the gate automatically, and exposes every threshold under manual override without restarting anything.
 
 ---
 
@@ -158,23 +158,40 @@ If the camera, microphone, or vision pipeline stops or errors mid-session, the c
 
 ---
 
-## 5. Detection Sensitivity settings
+## 5. Calibration
 
-Every threshold used above is tunable live from the dashboard's Detection Sensitivity panel, no restart required:
+Calibration is automatic by default. On the first capture after install, and
+again whenever the saved sample is more than 12 hours old, the engine samples
+about 3 seconds of quiet, measures the resting lip movement and the room's voice
+score, and **raises** the lip/voice thresholds only when the baseline is jittery
+or loud. The factory defaults are the floor: automatic calibration never loosens
+the gate below them. A failed sample (face out of frame, face moving, room too
+noisy, microphone stopped) leaves the live thresholds untouched. Press
+**Calibrate now** after moving to a new room.
+
+The Calibration card shows the room and lip-rest labels, the applied lip and
+voice thresholds, and the hold time. **Calibrate now** starts a new sample;
+**Manual override** reveals the sliders, and moving one switches the card to
+manual and stops automatic calibration. **Use automatic** returns to automatic
+and starts a new sample.
+
+Only `LIP_MOVEMENT_THRESHOLD` and `VAD_ACTIVITY_THRESHOLD` are derived from the
+sample. Hold time, head limits, speech-pattern and A/V-sync thresholds stay at
+their policy defaults in automatic mode. Manual override exposes them all:
 
 | Setting | What it controls |
 |---|---|
-| Lip movement sensitivity (`LIP_MOVEMENT_THRESHOLD`) | How much lip velocity counts as "moving" per frame |
-| Voice activity sensitivity (`VAD_ACTIVITY_THRESHOLD`) | How far above the noise floor counts as "speaking" |
+| Lip movement threshold (`LIP_MOVEMENT_THRESHOLD`) | How much lip velocity counts as "moving" per frame |
+| Voice activity threshold (`VAD_ACTIVITY_THRESHOLD`) | How far above the noise floor counts as "speaking" |
 | Hold time (`HOLD_TIME_MS`) | How long the gate stays ACTIVE after speech signals drop, to avoid flicker on natural pauses |
-| Head yaw/pitch max *(advanced)* (`HEAD_YAW_MAX_DEGREES`, `HEAD_PITCH_MAX_DEGREES`) | How far you can turn from the camera and still count as "facing" it |
-| Mouth open threshold *(advanced)* (`MOUTH_OPEN_THRESHOLD`) | Informational display threshold only — no longer part of the gating decision |
-| Speech pattern fraction/variability *(advanced)* (`NATURAL_SPEECH_MIN_ACTIVE_FRACTION`, `NATURAL_SPEECH_MIN_VARIABILITY`) | Tunes the multi-frame pattern detector's strictness |
-| A/V sync threshold *(advanced)* (`SYNC_THRESHOLD`) | How strong the lip/voice correlation must be before gating ACTIVE |
+| Head yaw/pitch max (`HEAD_YAW_MAX_DEGREES`, `HEAD_PITCH_MAX_DEGREES`) | How far you can turn from the camera and still count as "facing" it |
+| Mouth open threshold (`MOUTH_OPEN_THRESHOLD`) | Informational display threshold only — no longer part of the gating decision |
+| Speech pattern fraction/variability (`NATURAL_SPEECH_MIN_ACTIVE_FRACTION`, `NATURAL_SPEECH_MIN_VARIABILITY`) | Tunes the multi-frame pattern detector's strictness |
+| A/V sync threshold (`SYNC_THRESHOLD`) | How strong the lip/voice correlation must be before gating ACTIVE |
 
 The A/V-sync window length (`SYNC_WINDOW_SAMPLES`, ~1s) is fixed and has no slider.
 
-Settings persist across sessions via `chrome.storage.local`. Since the audit-fix pass, the same persisted values are loaded before the Meet engine starts, so settings tuned in the dashboard apply inside Meet too. **Reset to defaults** restores the factory-calibrated values.
+Settings persist across sessions via `chrome.storage.local`. The same persisted values are loaded before the Meet engine starts, so automatic or manual values apply inside Meet too. **Reset to defaults** restores the factory thresholds.
 
 ---
 
@@ -228,7 +245,7 @@ Built incrementally, module by module, with review and testing between each:
 3. Vision (MediaPipe Face Landmarker integration)
 4. Audio + VAD (mic permission, Web Audio, waveform, voice activity detection)
 5. Decision engine (the AND-gate, later upgraded to multi-frame + A/V sync + real DSP noise suppression after false-positive testing)
-6. Detection Sensitivity settings (live-tunable thresholds, persisted)
+6. Automatic calibration (3-second room sample, persisted thresholds, manual override)
 7. Google Meet integration, Tier 1 (headless core engine inside the Meet tab, real mute-button sync, on-page badge) — this file updated accordingly
 8. Audit-fix pass (9 fixes + test harness):
    - Version drift to 0.8.0, dead `chrome.scripting` permission removed, stale READMEs updated
@@ -278,3 +295,4 @@ extension unpacked, extract the zip and select the extracted folder that directl
 `manifest.json` (for example `dist\voiceshield-0.9.0`), not `dist` and not the `.zip` file.
 
 `.gitattributes` excludes tests, docs, package metadata, and `.worktrees/`. Store copy, permission justifications, and the submission checklist are in [`docs/store-listing.md`](docs/store-listing.md); the privacy policy source is [`docs/privacy.html`](docs/privacy.html) (host it at a public URL before submitting).
+
