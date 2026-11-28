@@ -2,86 +2,106 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>VoiceShield</title>
+  <title>VoiceShield / Instrument</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
 
-  <header class="p-header">
-    <span class="p-brand">
-      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-        <path d="M12 2 L20 5 V11 C20 16.5 16.6 20.7 12 22 C7.4 20.7 4 16.5 4 11 V5 Z"
-              fill="none" stroke="currentColor" stroke-width="1.6"/>
-        <circle cx="12" cy="11" r="2.6" fill="currentColor"/>
-      </svg>
-      <span>VoiceShield</span>
-    </span>
-    <span class="p-pill" id="pipeline-pill" data-state="idle">
-      <span class="p-pill__dot"></span>
-      <span id="pipeline-label">NO SESSION</span>
-    </span>
-  </header>
+  <div class="pop">
+    <header class="pop__header">
+      <span class="pop__brand">
+        <svg class="pop__mark" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2" y="2" width="20" height="20" />
+          <rect x="4.5" y="4.5" width="6" height="15" />
+          <rect x="13.5" y="4.5" width="6" height="15" />
+          <line x1="12" y1="3" x2="12" y2="21" />
+        </svg>
+        <span class="pop__name">VoiceShield</span>
+      </span>
+      <span class="pop__status" id="pipeline-pill" data-state="idle">
+        <span class="pop__status-mark" aria-hidden="true"></span>
+        <span id="pipeline-label">No session</span>
+      </span>
+    </header>
 
-  <main class="p-body">
+    <main class="pop__main">
+      <section class="pop-gate" id="gate" data-status="muted" aria-label="Microphone gate">
+        <div class="pop-gate__row">
+          <svg class="pop-gate__drawing" viewBox="0 0 64 48" aria-hidden="true">
+            <rect class="pop-gate__frame" x="4" y="4" width="56" height="40" />
+            <g class="pop-gate__leaf pop-gate__leaf--left">
+              <rect x="7" y="7" width="23" height="34" />
+            </g>
+            <g class="pop-gate__leaf pop-gate__leaf--right">
+              <rect x="34" y="7" width="23" height="34" />
+            </g>
+            <rect class="pop-gate__beam" x="30" y="7" width="4" height="34" />
+            <line class="pop-gate__axis" x1="32" y1="3" x2="32" y2="45" />
+          </svg>
 
-    <section class="p-gate" id="gate" data-status="muted">
-      <div class="p-gate__status" id="gate-status">MUTED</div>
-      <div class="p-gate__confidence">
-        <span class="p-gate__confidence-label">confidence</span>
-        <div class="p-gate__confidence-track">
-          <div class="p-gate__confidence-fill" id="confidence-fill"></div>
+          <div class="pop-gate__text">
+            <div class="pop-gate__status" id="gate-status" role="status" aria-live="polite">SEALED</div>
+            <div class="pop-gate__reason" id="gate-reason">Open the dashboard or join a Meet call.</div>
+          </div>
         </div>
-        <span class="p-gate__confidence-value" id="confidence-value">0%</span>
-      </div>
-    </section>
 
-    <section class="p-metrics">
-      <div class="p-metric" id="metric-face" data-on="false">
-        <span class="p-metric__label">FACE</span>
-        <span class="p-metric__value">—</span>
-      </div>
-      <div class="p-metric" id="metric-voice" data-on="false">
-        <span class="p-metric__label">VOICE</span>
-        <span class="p-metric__value">—</span>
-      </div>
-      <div class="p-metric" id="metric-sync" data-on="false">
-        <span class="p-metric__label">A/V SYNC</span>
-        <span class="p-metric__value">—</span>
-      </div>
-    </section>
+        <div class="pop-call">
+          <span class="pop-call__label">Call mic</span>
+          <span class="pop-call__value" id="call-mic-state">—</span>
+          <span class="pop-call__tag" id="call-mic-tag"></span>
+        </div>
+      </section>
 
-    <section class="p-controls">
-      <button id="camera-btn" class="p-btn p-btn--ghost" type="button" disabled>
-        Start Camera
-      </button>
-      <button id="mic-btn" class="p-btn p-btn--ghost" type="button" disabled>
-        Start Microphone
-      </button>
-      <button id="dashboard-btn" class="p-btn p-btn--primary" type="button">
-        Open Dashboard
-      </button>
-    </section>
+      <section class="pop-readout" aria-label="Readings">
+        <div class="p-metric" id="metric-face" data-on="false">
+          <span class="pop-metric__label">Face</span>
+          <span class="p-metric__value">—</span>
+        </div>
+        <div class="p-metric" id="metric-voice" data-on="false">
+          <span class="pop-metric__label">Voice</span>
+          <span class="p-metric__value">—</span>
+        </div>
+        <div class="p-metric" id="metric-sync" data-on="false">
+          <span class="pop-metric__label">A/V sync</span>
+          <span class="p-metric__value">—</span>
+        </div>
+      </section>
 
-    <section class="p-sessions">
-      <div class="p-session" id="session-dashboard" data-active="false">
-        <span class="p-session__dot"></span>
-        <span class="p-session__name">Dashboard</span>
-        <span class="p-session__state" id="session-dashboard-state">not running</span>
-      </div>
-      <div class="p-session" id="session-meet" data-active="false">
-        <span class="p-session__dot"></span>
-        <span class="p-session__name">Google Meet</span>
-        <span class="p-session__state" id="session-meet-state">not in call</span>
-      </div>
-    </section>
+      <section class="pop-evidence" aria-label="Decision evidence">
+        <span>Evidence</span>
+        <span class="pop-evidence__ruler" aria-hidden="true"><span id="confidence-fill"></span></span>
+        <span id="confidence-value">0%</span>
+      </section>
 
-    <p class="p-status" id="status-line"></p>
+      <section class="pop-actions">
+        <button id="dashboard-btn" class="pop-btn pop-btn--primary" type="button">Open dashboard</button>
+        <div class="pop-actions__row">
+          <button id="camera-btn" class="pop-btn pop-btn--ghost" type="button" disabled>Analysis camera</button>
+          <button id="mic-btn" class="pop-btn pop-btn--ghost" type="button" disabled>Analysis mic</button>
+        </div>
+      </section>
 
-  </main>
+      <section class="pop-sessions" aria-label="Sessions">
+        <div class="p-session" id="session-dashboard" data-active="false">
+          <span class="p-session__mark" aria-hidden="true"></span>
+          <span class="p-session__name">Dashboard</span>
+          <span class="p-session__state" id="session-dashboard-state">not running</span>
+        </div>
+        <div class="p-session" id="session-meet" data-active="false">
+          <span class="p-session__mark" aria-hidden="true"></span>
+          <span class="p-session__name">Google Meet</span>
+          <span class="p-session__state" id="session-meet-state">not in call</span>
+        </div>
+      </section>
 
-  <footer class="p-footer">
-    <span>Engine keeps running in its tab — this popup is a remote control.</span>
-  </footer>
+      <p class="p-status" id="status-line"></p>
+    </main>
+
+    <footer class="pop__footer">
+      <span>On-device</span>
+      <span>No recordings</span>
+    </footer>
+  </div>
 
   <script type="module" src="popup.js"></script>
 </body>

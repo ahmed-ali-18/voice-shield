@@ -1,7 +1,7 @@
 # VoiceShield Design System — Instrument Sheet
 
-**Status:** Committed visual world for the dashboard. The popup and Meet badge remain
-dark in-call overlays until their own pass.
+**Status:** Committed visual world for the dashboard (paper) and the in-call popup and
+Meet badge (dark overlays).
 **Surface mode:** Operate, demo-led (readable on a projector, usable on a laptop).
 **World:** A warm paper technical sheet for a voice gate: ink, hairlines, one signal
 colour, a gate cross-section, a reading ledger, calibration rulers and a stamped state.
@@ -17,9 +17,11 @@ two capture plates, a calibration section with ruler sliders, and a record of ev
 The gate is the signature. The sheet is paper, not glass; the only filled element is
 the primary action.
 
-The Meet badge and popup are dark overlays because they sit over a call UI. They should
-adopt the same gate mark, the same state words (OPEN / SEALED / WARMING, MET / WAITING)
-and the same type pairing; they do not adopt the paper ground.
+The Meet badge and popup are dark overlays because they sit over a call UI. They adopt the
+same gate mark, the same state words (OPEN / SEALED / WARMING, MET / WAITING) and the same
+type pairing; they do not adopt the paper ground. The popup uses the bundled serif, sans
+and mono. The badge uses the mono stack with a system fallback because it is injected into
+Meet. The popup shows both the desired gate state and Meet's actual mic state.
 
 ---
 
@@ -95,7 +97,8 @@ Semantics:
 | Conditions | `MET`, `WAITING` |
 | Devices | `On`, `Off`, `Loading`, `Error`, `Ready`, `Not loaded` |
 | Engine | `Calibration console`, `Ready to calibrate`, `Vision ready`, `Paused` |
-| Meet (overlay) | `PROTECTING CALL`, `STANDBY`, `SUSPENDED`, `ERROR` |
+| Meet (overlay) | `IN CALL`, `STANDBY`, `SUSPENDED`, `ERROR` |
+| Call mic (actual) | `On`, `Off`, `Unknown`, `In sync`, `Override` |
 
 The gate stamp and the ledger result must always agree. The reason line explains the
 gate in one sentence. The readiness rail explains the devices. Never use “MUTED” to mean
@@ -172,8 +175,14 @@ sections. `prefers-reduced-motion` removes all transitions.
 
 ## 10. Cross-surface notes
 
-- Popup and badge stay dark and compact; adopt `Instrument Sans` + `IBM Plex Mono` and the
-  gate mark. The popup should show the actual call mic state next to the desired state.
+- The **popup** is a 360px dark sheet: the gate mark, serif gate state, mono values, the
+  actual call mic row (`On` / `Off` / `Unknown` + `In sync` / `Override`), a single
+  `Open dashboard` primary, analysis capture as secondary text buttons, and the two
+  session rows. It uses the bundled Instrument and IBM Plex fonts.
+- The **Meet badge** is a dark overlay: gate mark, desired state (`SEALED` / `OPEN` /
+  `WARMING`), `MIC MUTED` / `MIC LIVE`, the actual call mic line with `OVERRIDE` in amber,
+  and a `Pause` button on pipeline errors. It uses the mono stack with a system fallback
+  because it is injected into Meet.
 - Any future Zoom/Teams/WhatsApp adapter reuses the gate, the state vocabulary and the
   ledger, not the paper ground unless it is a dashboard surface.
 - The screenshots used for the design review live in `.impeccable/shots/` and are ignored

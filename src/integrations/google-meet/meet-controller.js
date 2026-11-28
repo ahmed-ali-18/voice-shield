@@ -77,6 +77,8 @@ let hiddenWaveformCanvas = null;
 let lastDesiredMicStatus = null;
 let lastProcessedMicStatus = null;
 let lastAppliedMuted = null;
+let actualMutedState = null;
+let lastSyncWarmup = false;
 let manualOverrideMicStatus = null;
 let syncInFlight = false;
 let pendingDesired = null;
@@ -167,10 +169,25 @@ function clearStandbyPoll() {
   }
 }
 
+function publishMeetMic() {
+  const known = actualMutedState !== null && actualMutedState !== undefined;
+  const desiredMuted = lastDesiredMicStatus === MIC_STATUS.MUTED;
+  const diverged =
+    known && lastDesiredMicStatus !== null && actualMutedState !== desiredMuted;
+
+  setSessionMeta({
+    meetMicMuted: known ? actualMutedState : null,
+    meetMicKnown: known,
+    meetMicDiverged: diverged,
+  });
+}
+
 function resetSyncState() {
   lastDesiredMicStatus = null;
   lastProcessedMicStatus = null;
   lastAppliedMuted = null;
+  actualMutedState = null;
+  lastSyncWarmup = false;
   manualOverrideMicStatus = null;
   syncInFlight = false;
   pendingDesired = null;
@@ -213,7 +230,14 @@ function teardownSession({ reason = "left", keepSuspended = false } = {}) {
   preEngineMutedState = null;
   if (!keepSuspended) suspended = false;
   resetSyncState();
-  setSessionMeta({ inCall: keepSuspended ? true : false, suspended, isLeader });
+  setSessionMeta({
+    inCall: keepSuspended ? true : false,
+    suspended,
+    isLeader,
+    meetMicMuted: null,
+    meetMicKnown: false,
+    meetMicDiverged: false,
+  });
 
   if (wasRunning) log.info(`Session torn down (${reason}).`);
 }
@@ -262,7 +286,7 @@ function releaseLeadership() {
 
 function enterStandby(token) {
   isLeader = false;
-  setSessionMeta({ isLeader: false, inCall: true });
+  setSessionMeta({ isLeader: false, inCall: true, meetMicKnown: false });
   showBadge();
   updateBadge({ statusText: "standby — engine active in another tab" });
   log.info("Another tab owns the camera/mic — standing by.");
@@ -392,6 +416,9 @@ function refreshManualOverride() {
   const actualMuted = readMuteState();
   if (actualMuted === null) return;
 
+  actualMutedState = actualMuted;
+  publishMeetMic();
+
   const desiredMuted = lastDesiredMicStatus === MIC_STATUS.MUTED;
   if (actualMuted !== desiredMuted) {
     manualOverrideMicStatus = lastDesiredMicStatus;
@@ -439,7 +466,7 @@ function updateBadgeThrottled(micStatus) {
   const now = performance.now();
   if (now - lastBadgeAt < BADGE_MIN_INTERVAL_MS) return;
   lastBadgeAt = now;
-  updateBadge({ micStatus });
+  updateBadge({ micStatus, actualMuted: actualMutedState, warming: lastSyncWarmup });
   setSessionMeta({ diagnostics: getMuteDiagnostics() });
 }
 
@@ -476,6 +503,9 @@ async function runSync(desired, force) {
   }
 
   const actualMuted = readMuteState();
+  actualMutedState = actualMuted;
+  publishMeetMic();
+
   if (actualMuted === null) {
     adapterFailureCount += 1;
     if (adapterFailureCount >= 3 && !adapterErrorShown) {
@@ -570,9 +600,10 @@ async function runSync(desired, force) {
   eventBus.emit(EVENTS.ADAPTER_MUTE_SYNCED, { micStatus: desired, ...result });
 }
 
-function handleDecisionUpdated({ micStatus }) {
+function handleDecisionUpdated({ micStatus, syncWarmup }) {
   if (!running || suspended) return;
 
+  lastSyncWarmup = syncWarmup === true;
   lastDesiredMicStatus = micStatus;
 
   if (!syncEnabled) {
@@ -594,6 +625,8 @@ function handleDecisionUpdated({ micStatus }) {
   // previous decision must not be mistaken for something to preserve. The new
   // decision is a new instruction and is enforced below.
   lastAppliedMuted = readMuteState();
+  actualMutedState = lastAppliedMuted;
+  publishMeetMic();
   queueSync(micStatus);
 }
 
@@ -636,6 +669,8 @@ async function startEngine(token) {
   bindVadCanvas(hiddenWaveformCanvas);
 
   preEngineMutedState = readMuteState();
+  actualMutedState = preEngineMutedState;
+  publishMeetMic();
   showBadge({ onSuspend: handleSuspend });
   updateBadge({ statusText: "starting…" });
   setSessionMeta({ isLeader, suspended: false });
@@ -740,6 +775,8 @@ async function handleSuspend() {
 
   if (!restore.applied || restore.muted === null) {
     log.info("VoiceShield suspended without changing Meet's mute state.");
+    actualMutedState = readMuteState();
+    publishMeetMic();
     return;
   }
 
@@ -759,6 +796,9 @@ async function handleSuspend() {
   } catch (error) {
     log.warn("Could not restore the pre-session mute state on suspend", error);
   }
+
+  actualMutedState = readMuteState();
+  publishMeetMic();
 }
 
 export function initMeetController() {

@@ -20,6 +20,9 @@ const els = {
   pipelineLabel: document.getElementById("pipeline-label"),
   gate: document.getElementById("gate"),
   gateStatus: document.getElementById("gate-status"),
+  gateReason: document.getElementById("gate-reason"),
+  callMicState: document.getElementById("call-mic-state"),
+  callMicTag: document.getElementById("call-mic-tag"),
   confidenceFill: document.getElementById("confidence-fill"),
   confidenceValue: document.getElementById("confidence-value"),
   metricFace: document.getElementById("metric-face"),
@@ -97,66 +100,125 @@ function setMetric(element, text, isOn) {
   element.querySelector(".p-metric__value").textContent = text;
 }
 
+function reasonFor(session, flags) {
+  if (!session) return "Open the dashboard or join a Meet call.";
+  if (flags.isStandby) return "Engine active in another tab.";
+  if (flags.isSuspended) return "Paused for this call. Rejoin to resume.";
+  if (flags.isBlocked) return "Dashboard capture paused for a Meet call.";
+  if (session.lastError) return "Detection unavailable.";
+
+  if (
+    session.kind === "dashboard" &&
+    (!session.cameraActive || !session.micActive)
+  ) {
+    return "Start analysis capture in the dashboard.";
+  }
+
+  if (session.syncWarmup) return "Warming up. Building one second of A/V history.";
+  if (session.micStatus === "ACTIVE") return "All three conditions agree. You are being heard.";
+  if (!session.faceDetected) return "No face in frame.";
+  if (!session.voiceActive) return "Waiting for voice.";
+  return "Lips and voice are present, but not yet correlated.";
+}
+
+function setCallMic(session, flags) {
+  let state = "—";
+  let tag = "";
+  let tone = "";
+
+  if (session) {
+    if (flags.isStandby) {
+      tag = "Standby";
+    } else if (flags.isSuspended) {
+      tag = "Suspended";
+    } else if (flags.isBlocked) {
+      tag = "Paused";
+    } else if (session.meetMicKnown === true) {
+      const actualMuted = session.meetMicMuted === true;
+      state = actualMuted ? "Off" : "On";
+      const desiredMuted = session.micStatus === "MUTED";
+      const diverged = actualMuted !== desiredMuted;
+      tag = diverged ? "Override" : "In sync";
+      tone = diverged ? "warn" : "ok";
+    } else if (session.kind === "meet") {
+      tag = "Unknown";
+    }
+  }
+
+  els.callMicState.textContent = state;
+  els.callMicState.dataset.tone = tone;
+  els.callMicTag.textContent = tag;
+  els.callMicTag.dataset.tone = tone;
+}
+
 function render(sessions, leader = null) {
   primarySession = pickPrimary(sessions, leader);
   const isStandby =
     primarySession?.kind === "meet" && primarySession.isLeader === false;
   const isSuspended = primarySession?.suspended === true;
   const isBlocked = primarySession?.captureBlocked === true;
+  const flags = { isStandby, isSuspended, isBlocked };
 
   if (!primarySession) {
-    setPill("idle", "NO SESSION");
+    setPill("idle", "No session");
   } else if (isStandby) {
-    setPill("idle", "STANDBY");
+    setPill("idle", "Standby");
   } else if (isSuspended) {
-    setPill("idle", "SUSPENDED");
+    setPill("idle", "Suspended");
   } else if (isBlocked) {
-    setPill("idle", "PAUSED");
+    setPill("idle", "Paused");
   } else if (primarySession.lastError) {
-    setPill("error", "ERROR");
-  } else if (primarySession.cameraActive || primarySession.micActive || primarySession.visionReady) {
-    setPill("active", primarySession.inCall ? "PROTECTING CALL" : "LIVE");
+    setPill("error", "Error");
+  } else if (
+    primarySession.cameraActive ||
+    primarySession.micActive ||
+    primarySession.visionReady
+  ) {
+    setPill("active", primarySession.inCall ? "In call" : "Live");
   } else {
-    setPill("idle", "IDLE");
+    setPill("idle", "Idle");
   }
 
-  if (!primarySession) {
-    els.gate.dataset.status = "muted";
-    els.gateStatus.textContent = "MUTED";
+  let gateState = "SEALED";
+  if (!primarySession) gateState = "SEALED";
+  else if (isStandby) gateState = "STANDBY";
+  else if (isSuspended) gateState = "SUSPENDED";
+  else if (isBlocked) gateState = "PAUSED";
+  else if (primarySession.micStatus === "ACTIVE") gateState = "OPEN";
+  else if (
+    primarySession.syncWarmup &&
+    primarySession.cameraActive &&
+    primarySession.micActive &&
+    primarySession.visionReady
+  ) {
+    gateState = "WARMING";
+  }
+
+  els.gate.dataset.status =
+    gateState === "OPEN" ? "active" : gateState === "WARMING" ? "warming" : "muted";
+  els.gateStatus.textContent = gateState;
+  els.gateReason.textContent = reasonFor(primarySession, flags);
+  setCallMic(primarySession, flags);
+
+  if (!primarySession || isStandby || isSuspended || isBlocked) {
     setConfidence(0);
-    setMetric(els.metricFace, "-", false);
-    setMetric(els.metricVoice, "-", false);
-    setMetric(els.metricSync, "-", false);
-  } else if (isStandby) {
-    els.gate.dataset.status = "muted";
-    els.gateStatus.textContent = "STANDBY";
-    setConfidence(0);
-    setMetric(els.metricFace, "-", false);
-    setMetric(els.metricVoice, "-", false);
-    setMetric(els.metricSync, "-", false);
-  } else if (isSuspended) {
-    els.gate.dataset.status = "muted";
-    els.gateStatus.textContent = "SUSPENDED";
-    setConfidence(0);
-    setMetric(els.metricFace, "-", false);
-    setMetric(els.metricVoice, "-", false);
-    setMetric(els.metricSync, "-", false);
-  } else if (isBlocked) {
-    els.gate.dataset.status = "muted";
-    els.gateStatus.textContent = "PAUSED";
-    setConfidence(0);
-    setMetric(els.metricFace, "-", false);
-    setMetric(els.metricVoice, "-", false);
-    setMetric(els.metricSync, "-", false);
+    setMetric(els.metricFace, "—", false);
+    setMetric(els.metricVoice, "—", false);
+    setMetric(els.metricSync, "—", false);
   } else {
-    const isActive = primarySession.micStatus === "ACTIVE";
-    els.gate.dataset.status = isActive ? "active" : "muted";
-    els.gateStatus.textContent = primarySession.micStatus ?? "MUTED";
     setConfidence(primarySession.confidence ?? 0);
-    setMetric(els.metricFace, primarySession.faceDetected ? "YES" : "no", !!primarySession.faceDetected);
-    setMetric(els.metricVoice, primarySession.voiceActive ? "YES" : "no", !!primarySession.voiceActive);
+    setMetric(
+      els.metricFace,
+      primarySession.faceDetected ? "Yes" : "No",
+      !!primarySession.faceDetected
+    );
+    setMetric(
+      els.metricVoice,
+      primarySession.voiceActive ? "Yes" : "No",
+      !!primarySession.voiceActive
+    );
     if (primarySession.syncWarmup) {
-      setMetric(els.metricSync, "warm", false);
+      setMetric(els.metricSync, "Warm", false);
     } else {
       const syncPct = Math.round((primarySession.syncScore ?? 0) * 100);
       setMetric(els.metricSync, `${syncPct}%`, syncPct > 0);
@@ -164,28 +226,44 @@ function render(sessions, leader = null) {
   }
 
   const hasSession = !!primarySession;
-  els.cameraBtn.disabled = !hasSession || busy || isStandby || isSuspended || isBlocked;
-  els.micBtn.disabled = !hasSession || busy || isStandby || isSuspended || isBlocked;
-  if (hasSession && !busy) {
+  const controlsDisabled =
+    !hasSession || busy || isStandby || isSuspended || isBlocked;
+  els.cameraBtn.disabled = controlsDisabled;
+  els.micBtn.disabled = controlsDisabled;
+
+  if (hasSession && !busy && !isStandby && !isSuspended && !isBlocked) {
     const isMeet = primarySession.kind === "meet";
-    const cameraLabel = isMeet ? "Analysis Camera" : "Camera";
-    const micLabel = isMeet ? "Analysis Mic" : "Microphone";
-    els.cameraBtn.textContent = primarySession.cameraActive ? `Stop ${cameraLabel}` : `Start ${cameraLabel}`;
+    const cameraLabel = isMeet ? "analysis camera" : "camera";
+    const micLabel = isMeet ? "analysis mic" : "microphone";
+    els.cameraBtn.textContent = `${
+      primarySession.cameraActive ? "Stop" : "Start"
+    } ${cameraLabel}`;
     els.cameraBtn.classList.toggle("p-btn--active", primarySession.cameraActive);
-    els.micBtn.textContent = primarySession.micActive ? `Stop ${micLabel}` : `Start ${micLabel}`;
+    els.micBtn.textContent = `${
+      primarySession.micActive ? "Stop" : "Start"
+    } ${micLabel}`;
     els.micBtn.classList.toggle("p-btn--active", primarySession.micActive);
     const tooltip = isMeet
       ? "Controls VoiceShield's analysis capture. Stopping it mutes your call mic."
       : "";
     els.cameraBtn.title = tooltip;
     els.micBtn.title = tooltip;
+  } else {
+    els.cameraBtn.textContent = "Analysis camera";
+    els.micBtn.textContent = "Analysis mic";
+    els.cameraBtn.classList.remove("p-btn--active");
+    els.micBtn.classList.remove("p-btn--active");
+    els.cameraBtn.title = "";
+    els.micBtn.title = "";
   }
 
   const dashboardSession = sessions.find((s) => s.kind === "dashboard");
   const meetSession = sessions.find((s) => s.kind === "meet");
 
   els.sessionDashboard.dataset.active = String(
-    !!dashboardSession && !dashboardSession.stale && (dashboardSession.cameraActive || dashboardSession.micActive)
+    !!dashboardSession &&
+      !dashboardSession.stale &&
+      (dashboardSession.cameraActive || dashboardSession.micActive)
   );
   els.sessionDashboardState.textContent = dashboardSession
     ? dashboardSession.stale
@@ -195,48 +273,50 @@ function render(sessions, leader = null) {
         : "open"
     : "not running";
 
-  els.sessionMeet.dataset.active = String(!!meetSession);
+  els.sessionMeet.dataset.active = String(
+    !!meetSession && meetSession.isLeader !== false
+  );
   els.sessionMeetState.textContent = meetSession
     ? meetSession.isLeader === false
       ? "standby"
       : "in call"
     : "not in call";
 
+  els.statusLine.dataset.tone = "info";
+  els.statusLine.style.color = "";
+
   if (!primarySession) {
     const stale = sessions.some((s) => s.stale);
     els.statusLine.textContent = stale
-      ? "Dashboard is open but runs the old build — reload that tab (Ctrl+R), then reopen this popup."
-      : "Open the dashboard (or join a Meet call) to start the engine.";
-    els.statusLine.style.color = "";
+      ? "Dashboard runs the old build. Reload that tab, then reopen this popup."
+      : "Open the dashboard or join a Meet call.";
     els.cameraBtn.title = "";
     els.micBtn.title = "";
     return;
   }
 
   if (isStandby) {
-    els.statusLine.textContent =
-      "This tab is on standby — the engine is active in another Meet tab.";
-    els.statusLine.style.color = "";
+    els.statusLine.textContent = "This tab is on standby. The engine is active in another Meet tab.";
     return;
   }
 
   if (isSuspended) {
-    els.statusLine.textContent =
-      "VoiceShield is suspended for this call. Rejoin to re-enable it.";
-    els.statusLine.style.color = "";
+    els.statusLine.textContent = "VoiceShield is paused for this call. Rejoin to resume.";
     return;
   }
 
   if (isBlocked) {
-    els.statusLine.textContent =
-      "Dashboard capture is paused because a Meet call owns the engine.";
-    els.statusLine.style.color = "";
+    els.statusLine.textContent = "Dashboard capture is paused because a Meet call owns the engine.";
     return;
   }
 
   const errorText = primarySession.lastError ?? "";
-  els.statusLine.textContent = errorText;
-  els.statusLine.style.color = errorText ? "" : "transparent";
+  if (errorText) {
+    els.statusLine.dataset.tone = "warn";
+    els.statusLine.textContent = errorText;
+  } else {
+    els.statusLine.textContent = "";
+  }
 }
 
 let refreshing = false;

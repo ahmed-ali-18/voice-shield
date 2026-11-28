@@ -42,6 +42,9 @@ const snapshot = {
   suspended: false,
   captureBlocked: false,
   isLeader: true,
+  meetMicMuted: null,
+  meetMicKnown: false,
+  meetMicDiverged: false,
   diagnostics: null,
 };
 
