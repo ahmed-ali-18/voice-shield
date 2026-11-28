@@ -259,7 +259,7 @@ function ensureLeaderBanner() {
     background: "#f3efe5",
     color: "#1c1b17",
     borderRadius: "0",
-    font: "9.5px 'IBM Plex Mono', ui-monospace, Consolas, monospace",
+    font: "11px 'IBM Plex Mono', ui-monospace, Consolas, monospace",
     letterSpacing: "0.03em",
     lineHeight: "1.55",
   });

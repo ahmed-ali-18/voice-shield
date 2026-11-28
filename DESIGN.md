@@ -1,4 +1,4 @@
-# VoiceShield Design System — Instrument Sheet
+# VoiceShield — The Camera & Mic Controller / Design System
 
 **Status:** Committed visual world for the dashboard (paper) and the in-call popup and
 Meet badge (dark overlays).

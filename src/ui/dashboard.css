@@ -1316,6 +1316,17 @@ main {
 @media (max-width: 760px) {
   .sheet { padding: 0 22px 30px; }
 
+  /* The pause notice is fixed-positioned from script; on narrow sheets it must
+     not cover the masthead, so it docks to the bottom edge instead. */
+  #leader-pause-banner {
+    top: auto !important;
+    bottom: 16px;
+    left: 16px !important;
+    right: 16px;
+    transform: none !important;
+    max-width: none !important;
+  }
+
   .masthead {
     flex-direction: column;
     align-items: flex-start;

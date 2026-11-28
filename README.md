@@ -1,6 +1,6 @@
-# VoiceShield
+# VoiceShield — The Camera & Mic Controller
 
-**Camera-Assisted Voice Isolation for Video Calls and Meetings**
+**Camera & Microphone Control for Video Calls and Meetings**
 A privacy-preserving Chrome extension (Manifest V3) that gates microphone transmission using on-device facial-landmark detection combined with real-time voice activity detection. All processing happens locally — no audio or video ever leaves the machine.
 
 Research prototype - Department of Data Science, ACE Engineering College. Current version: **v0.9.0**.

@@ -1,4 +1,4 @@
-# VoiceShield — Platform Integration Architecture
+# VoiceShield — The Camera & Mic Controller / Platform Integration
 
 ## 1. The constraint that shapes everything
 

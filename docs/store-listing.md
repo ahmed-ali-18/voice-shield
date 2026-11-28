@@ -14,17 +14,18 @@ settings store.
 
 ## 2. Listing copy
 
-**Name:** VoiceShield - Camera-Assisted Voice Isolation
+**Name:** VoiceShield — The Camera & Mic Controller
 
 **Short description (max 132 chars):**
-> On-device mic gating for Google Meet: your voice opens the mic, background
-> noise doesn't.
+> On-device camera and mic control for Google Meet: your voice opens the mic,
+> background noise doesn't.
 
 **Detailed description (draft):**
 
-> VoiceShield is a privacy-first microphone gate for Google Meet. It uses
-> on-device facial-landmark and voice-activity analysis to decide when you are
-> actually speaking, then keeps Meet's mute button in sync with that decision.
+> VoiceShield is a privacy-first camera and mic controller for Google Meet. It
+> uses on-device facial-landmark and voice-activity analysis to decide when you
+> are actually speaking, then keeps Meet's mute button in sync with that
+> decision.
 >
 > - All camera and microphone processing happens locally. No audio, video, or
 >   derived metric is sent anywhere, stored, or sold.
